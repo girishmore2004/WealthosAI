@@ -7,7 +7,6 @@
 // import { Card } from "@/components/ui/Card";
 // import { Button } from "@/components/ui/Button";
 // import { useAuth } from "@/lib/auth-context";
-import { SchedulesPanel } from "@/components/schedules/SchedulesPanel";
 
 // const DIGESTS: DigestFrequency[] = ["DAILY", "WEEKLY", "OFF"];
 // const THEMES: Theme[] = ["LIGHT", "DARK", "SYSTEM"];
@@ -95,22 +94,7 @@ import { SchedulesPanel } from "@/components/schedules/SchedulesPanel";
 //         <div className="flex items-center justify-between py-2">
 //           <div>
 //             <p className="text-sm text-ink">Email notifications</p>
-//             <p className="text-xs text-ink-faint">A short email at 7:30 am with what needs your OK and what is due (daily, or Mondays for weekly).</p>
-            <button
-              type="button"
-              onClick={async () => {
-                try {
-                  const r = await api.notifications.testDigest();
-                  setError(null);
-                  window.alert(`Test digest sent to ${r.to}.`);
-                } catch (err) {
-                  setError(err instanceof ApiError ? err.message : "Could not send the test email.");
-                }
-              }}
-              className="mt-1 text-xs font-medium text-marigold-600 hover:underline"
-            >
-              Send me a test email
-            </button>
+//             <p className="text-xs text-ink-faint">Alerts about renewals, EMIs, and goal progress.</p>
 //           </div>
 //           <input
 //             type="checkbox"
@@ -218,6 +202,7 @@ import { api, ApiError } from "@/lib/api-client";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { useAuth } from "@/lib/auth-context";
+import { SchedulesPanel } from "@/components/schedules/SchedulesPanel";
 
 const DIGESTS: DigestFrequency[] = ["DAILY", "WEEKLY", "OFF"];
 const THEMES: Theme[] = ["LIGHT", "DARK", "SYSTEM"];
@@ -307,7 +292,22 @@ export default function SettingsPage() {
         <div className="flex items-center justify-between py-2.5">
           <div>
             <p className="text-sm text-ink">Email notifications</p>
-            <p className="text-xs text-ink-faint">Alerts about renewals, EMIs, and goal progress.</p>
+            <p className="text-xs text-ink-faint">A short email at 7:30 am with what needs your OK and what is due (daily, or Mondays for weekly).</p>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const r = await api.notifications.testDigest();
+                  setError(null);
+                  window.alert(`Test digest sent to ${r.to}.`);
+                } catch (err) {
+                  setError(err instanceof ApiError ? err.message : "Could not send the test email.");
+                }
+              }}
+              className="mt-1 block text-xs font-medium text-marigold-600 hover:underline"
+            >
+              Send me a test email
+            </button>
           </div>
           <input
             type="checkbox"
