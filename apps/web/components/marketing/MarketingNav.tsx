@@ -1,12 +1,13 @@
 import Link from "next/link";
+import { Logo } from "@/components/brand/Logo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 
 export function MarketingNav() {
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-paper/80 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
-        <Link href="/" className="font-display text-xl text-ink">
-          WealthOS <span className="text-marigold-500">AI</span>
+        <Link href="/" aria-label="WealthOS AI home">
+          <Logo size={30} textClassName="text-xl" />
         </Link>
         <nav className="hidden items-center gap-8 text-sm text-ink-soft md:flex">
           <a href="#modules" className="hover:text-ink">Modules</a>
