@@ -102,13 +102,13 @@ function PremiumScheduleEditor({ policy, schedule, onSaved }: { policy: Insuranc
   const [categories, setCategories] = useState<CategoryDTO[]>([]);
   const [mode, setMode] = useState<ScheduleMode>(schedule && schedule.mode !== "OFF" ? schedule.mode : "ASK");
   const [frequency, setFrequency] = useState<string>(schedule?.frequency ?? policy.premiumFrequency);
-  const [amount, setAmount] = useState(schedule?.amount ?? policy.premiumAmount);
+  const [amount, setAmount] = useState<string>(schedule?.amount ?? policy.premiumAmount);
   const [policyStart, setPolicyStart] = useState(isoDay(schedule?.policyStartDate));
   const [firstDue, setFirstDue] = useState(isoDay(schedule?.premiumStartDate) || isoDay(policy.renewalDate));
   const [dueDay, setDueDay] = useState(schedule?.premiumDueDay ? String(schedule.premiumDueDay) : "");
   const [lastDue, setLastDue] = useState(isoDay(schedule?.policyEndDate));
-  const [categoryId, setCategoryId] = useState(schedule?.categoryId ?? "");
-  const [method, setMethod] = useState(schedule?.paymentMethod ?? "");
+  const [categoryId, setCategoryId] = useState<string>(schedule?.categoryId ?? "");
+  const [method, setMethod] = useState<string>(schedule?.paymentMethod ?? "");
   const [roll, setRoll] = useState(schedule?.autoRollRenewal ?? true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -254,7 +254,7 @@ function PremiumScheduleEditor({ policy, schedule, onSaved }: { policy: Insuranc
           <ScheduleModeSwitch value={mode} onChange={setMode} showHint />
           <label className="flex items-start gap-2 text-xs text-ink-soft">
             <input type="checkbox" checked={roll} onChange={(e) => setRoll(e.target.checked)} className="mt-0.5" />
-            Move the renewal date forward one year once that year's premium is recorded
+            Move the renewal date forward one year once that year&apos;s premium is recorded
           </label>
           <p className="text-xs text-ink-faint">Only premiums due from today are handled automatically. Earlier ones are matched with what you already entered below — nothing is copied.</p>
         </section>

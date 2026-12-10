@@ -196,9 +196,10 @@ describe("PropertyService.estimateHomeLoanInterestDeduction (new)", () => {
       id: "p1", userId: "user-1", type: "HOUSE",
       loan: { id: "l1", type: "HOME" },
     });
-    // High monthly interest guarantees the FY total exceeds the ₹200,000 cap regardless
-    // of exactly how many months of the current FY the schedule happens to cover.
-    mockLoans.amortizationSchedule.mockResolvedValue(makeSchedule(24, 50000));
+    // Interest above the cap in a SINGLE month guarantees the FY total exceeds ₹200,000 whatever
+    // the date: in March only one month of the current FY is left. (₹50,000/month only worked
+    // while 5+ months remained, so this test started failing every December.)
+    mockLoans.amortizationSchedule.mockResolvedValue(makeSchedule(24, 250000));
 
     const result = await service.estimateHomeLoanInterestDeduction("user-1", "p1", currentFinancialYear());
 
