@@ -90,8 +90,10 @@ export function premiumDueDates(spec: PremiumScheduleSpec, from: Date, to: Date,
   const hi = utcDay(to).getTime();
   const end = spec.endDate ? utcDay(spec.endDate).getTime() : Number.POSITIVE_INFINITY;
   const out: Date[] = [];
-  const count = spec.frequency === "ONE_TIME" ? 1 : max;
-  for (let k = 0; k < count; k++) {
+  // `max` caps how many dates are RETURNED; the walk itself is bounded separately (≈ 100 years of
+  // weekly premiums), so a policy that started long ago still reaches today's window.
+  const steps = spec.frequency === "ONE_TIME" ? 1 : 5200;
+  for (let k = 0; k < steps && out.length < max; k++) {
     const d = premiumDueDateAt(spec, k);
     const t = d.getTime();
     if (t > hi || t > end) break;

@@ -566,13 +566,14 @@ export type AlertType =
   | "RECURRING_DUE"
   | "RECEIVABLE_DUE"
   | "GOAL_CONTRIBUTION_DUE"
-  | "SCHEDULE_POSTED";
+  | "SCHEDULE_POSTED"
+  | "COACH_NUDGE";
 
 // How a scheduled money event is handled when it falls due: OFF = no schedule; ASK = notify me and
 // wait for my confirmation (human in the loop); AUTO = record it on the due date and tell me.
 export type ScheduleMode = "OFF" | "ASK" | "AUTO";
 
-export type AlertActionKind = "SIP_INSTALMENT" | "PREMIUM" | "RECURRING" | "RECEIVABLE" | "GOAL_PLAN" | "UNDO_PREMIUM" | "UNDO_SIP" | "UNDO_GOAL" | "REMINDER";
+export type AlertActionKind = "SIP_INSTALMENT" | "PREMIUM" | "RECURRING" | "RECEIVABLE" | "GOAL_PLAN" | "EMI" | "UNDO_PREMIUM" | "UNDO_SIP" | "UNDO_GOAL" | "COACH_NUDGE" | "REMINDER";
 export type AlertActionVerb = "PAID" | "PAID_AMOUNT" | "SKIP" | "FAILED" | "LINK" | "CONFIRM" | "RECEIVED" | "UNDO" | "OK";
 
 export type AlertSeverity = "INFO" | "WARNING" | "CRITICAL";

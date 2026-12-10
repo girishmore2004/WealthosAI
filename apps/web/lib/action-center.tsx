@@ -12,7 +12,7 @@ import { emitFinancialChange, FinancialChange, useFinancialChange } from "@/lib/
 // premiums, recurring income/expenses in Ask-me mode, money expected back, goal plans.
 // "Updates"   = reminders, "added automatically — looks right?" notices and ordinary alerts.
 
-const CONFIRM_KINDS = new Set(["SIP_INSTALMENT", "PREMIUM", "RECURRING", "RECEIVABLE", "GOAL_PLAN"]);
+const CONFIRM_KINDS = new Set(["SIP_INSTALMENT", "PREMIUM", "RECURRING", "RECEIVABLE", "GOAL_PLAN", "EMI"]);
 export const needsConfirmation = (a: AlertDTO) => !!a.actionKind && CONFIRM_KINDS.has(a.actionKind);
 
 const KIND_TO_CHANGE: Record<string, FinancialChange> = {

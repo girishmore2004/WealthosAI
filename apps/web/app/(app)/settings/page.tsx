@@ -95,7 +95,22 @@ import { SchedulesPanel } from "@/components/schedules/SchedulesPanel";
 //         <div className="flex items-center justify-between py-2">
 //           <div>
 //             <p className="text-sm text-ink">Email notifications</p>
-//             <p className="text-xs text-ink-faint">Saved as your preference. In-app notifications work today; email delivery of alerts is not switched on yet.</p>
+//             <p className="text-xs text-ink-faint">A short email at 7:30 am with what needs your OK and what is due (daily, or Mondays for weekly).</p>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const r = await api.notifications.testDigest();
+                  setError(null);
+                  window.alert(`Test digest sent to ${r.to}.`);
+                } catch (err) {
+                  setError(err instanceof ApiError ? err.message : "Could not send the test email.");
+                }
+              }}
+              className="mt-1 text-xs font-medium text-marigold-600 hover:underline"
+            >
+              Send me a test email
+            </button>
 //           </div>
 //           <input
 //             type="checkbox"

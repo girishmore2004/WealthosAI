@@ -61,6 +61,13 @@ function buttonsFor(alert: AlertDTO): ButtonSpec[] {
         { label: "Other amount", verb: "PAID_AMOUNT", needsAmount: true },
         { label: "Skip this month", verb: "SKIP" },
       ];
+    case "EMI":
+      return [
+        { label: "Paid", verb: "PAID", primary: true },
+        { label: "Other amount", verb: "PAID_AMOUNT", needsAmount: true },
+      ];
+    case "COACH_NUDGE":
+      return [{ label: "Got it", verb: "OK", primary: true }];
     case "UNDO_PREMIUM":
     case "UNDO_SIP":
     case "UNDO_GOAL":

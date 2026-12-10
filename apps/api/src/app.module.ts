@@ -35,6 +35,7 @@ import { FinancialCoreModule } from "./financial-core/financial-core.module";
 import { FinancialEngineModule } from "./ai/financial-engine/financial-engine.module";
 import { ReceivablesModule } from "./receivables/receivables.module";
 import { SchedulesModule } from "./schedules/schedules.module";
+import { NotificationsModule } from "./notifications/notifications.module";
 import { TransfersModule } from "./transfers/transfers.module";
 
 @Module({
@@ -74,6 +75,7 @@ import { TransfersModule } from "./transfers/transfers.module";
     FinancialEngineModule,
     ReceivablesModule,
     SchedulesModule,
+    NotificationsModule,
     TransfersModule,
   ],
 })

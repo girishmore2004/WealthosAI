@@ -618,6 +618,12 @@ export const api = {
         notes: string;
       }>,
     ) => request<LoanDTO>(`/loans/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+    // EMI payments: "mark this month's EMI paid" lowers the outstanding principal (no expense is added).
+    payments: (id: string) =>
+      request<Array<{ id: string; period: string; paidAt: string; amount: string; interestPortion: string; principalPortion: string; outstandingBefore: string; outstandingAfter: string }>>(`/loans/${id}/payments`),
+    recordPayment: (id: string, body: { period?: string; paidAt?: string; amount?: number } = {}) =>
+      request<{ created: boolean; period: string; outstandingAfter: string; interest?: string; principal?: string }>(`/loans/${id}/payments`, { method: "POST", body: JSON.stringify(body) }),
+    undoPayment: (id: string, paymentId: string) => request<{ undone: boolean }>(`/loans/${id}/payments/${paymentId}`, { method: "DELETE" }),
     amortization: (id: string) => request<{ month: number; emi: number; interest: number; principal: number; balance: number }[]>(`/loans/${id}/amortization`),
     prepaymentImpact: (id: string, lumpSum: number) =>
       request<{ monthsSaved: number; interestSaved: number; originalTenureMonths: number; newTenureMonths: number }>(
@@ -735,6 +741,9 @@ export const api = {
       request<{ alertId: string; verb: string; result: unknown }>(`/alerts/${id}/act`, { method: "POST", body: JSON.stringify({ action, ...extra }) }),
     snooze: (id: string, days: number) => request<void>(`/alerts/${id}/snooze`, { method: "POST", body: JSON.stringify({ days }) }),
     readAll: () => request<void>("/alerts/read-all", { method: "POST" }),
+  },
+  notifications: {
+    testDigest: () => request<{ sent: boolean; to: string }>("/notifications/digest/test", { method: "POST" }),
   },
   // Auto / Ask-me schedules across sections, and everything due in the next 14 days.
   schedules: {

@@ -13,7 +13,7 @@ describe("tax-slab-config: resolveTaxYearConfig", () => {
 
   it("falls back to the latest available year with isEstimatedFromPriorYear=true for an unconfigured year", () => {
     const { config, isEstimatedFromPriorYear } = resolveTaxYearConfig("2030-31");
-    expect(config.financialYear).toBe("2025-26"); // the only/latest entry today
+    expect(config.financialYear).toBe("2026-27"); // the latest configured entry today
     expect(isEstimatedFromPriorYear).toBe(true);
   });
 });
@@ -129,7 +129,7 @@ describe("TaxService.estimate", () => {
       const result = await service.estimate("user-1", "2031-32");
 
       expect(result.financialYear).toBe("2031-32"); // still reflects what was actually requested
-      expect(result.slabsFinancialYear).toBe("2025-26"); // but the slabs used are the latest known
+      expect(result.slabsFinancialYear).toBe("2026-27"); // but the slabs used are the latest known
       expect(result.slabsAreEstimated).toBe(true);
     });
   });

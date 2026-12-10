@@ -9,6 +9,7 @@ import { DocumentsService } from "../documents/documents.service";
 import { IncomeService } from "../income/income.service";
 import { AlertSeverity, AlertType, Prisma } from "@wealthos/db";
 import { ActionVerb, ActInput, ScheduleRunnerService } from "../schedules/schedule-runner.service";
+import { LoanPaymentService } from "../loans/loan-payment.service";
 
 interface AlertCandidate {
   type: AlertType;
@@ -77,6 +78,7 @@ export class AlertsService {
     private documentsService: DocumentsService,
     private incomeService: IncomeService,
     @Optional() private schedules?: ScheduleRunnerService,
+    @Optional() private loanPayments?: LoanPaymentService,
   ) {}
 
   // Dismissed, snoozed (until their date) and completed alerts are hidden from the list.
@@ -122,8 +124,21 @@ export class AlertsService {
     const alert = await this.prisma.client.alert.findFirst({ where: { id, userId } });
     if (!alert) throw new NotFoundException("Notification not found");
     if (alert.resolvedAt) throw new BadRequestException("This was already handled.");
-    if (!alert.actionKind || !this.schedules) throw new BadRequestException("This notification has no actions.");
-    const result = await this.schedules.act(userId, { actionKind: alert.actionKind, actionPayload: alert.actionPayload }, verb, input);
+    if (!alert.actionKind) throw new BadRequestException("This notification has no actions.");
+    const payload = (alert.actionPayload ?? {}) as Record<string, unknown>;
+    let result: unknown;
+    if (alert.actionKind === "EMI") {
+      // Mark this month's EMI paid: reduces the loan's outstanding principal (no expense is created).
+      if (!this.loanPayments || (verb !== "PAID" && verb !== "PAID_AMOUNT")) throw new BadRequestException(`"${verb}" is not available for this notification.`);
+      result = await this.loanPayments.record(userId, String(payload.loanId), { period: String(payload.period), ...(verb === "PAID_AMOUNT" && input.amount ? { amount: input.amount } : {}), ...(input.date ? { paidAt: input.date } : {}) });
+    } else if (alert.actionKind === "COACH_NUDGE") {
+      // "Got it": the nudge is dismissed in the coach too, so it does not come back.
+      await this.prisma.client.coachNudge.updateMany({ where: { id: String(payload.nudgeId), userId }, data: { dismissed: true } });
+      result = { ok: true };
+    } else {
+      if (!this.schedules) throw new BadRequestException("This notification has no actions.");
+      result = await this.schedules.act(userId, { actionKind: alert.actionKind, actionPayload: alert.actionPayload }, verb, input);
+    }
     await this.prisma.client.alert.update({ where: { id: alert.id }, data: { resolvedAt: new Date(), isRead: true } });
     return { alertId: alert.id, verb, result };
   }
@@ -194,6 +209,12 @@ export class AlertsService {
       // Wrapped so a missing table / mock can only skip these rules, never fail the refresh.
       (async () => this.prisma.client.budget.findMany({ where: { userId } }))(),
       (async () => (this.schedules ? this.schedules.actionCandidates(userId, now) : []))(),
+      (async () =>
+        this.prisma.client.coachNudge.findMany({
+          where: { userId, dismissed: false, createdAt: { gte: new Date(now.getTime() - 30 * 86_400_000) } },
+          orderBy: { createdAt: "desc" },
+          take: 10,
+        }))(),
     ]);
 
     const [
@@ -208,6 +229,7 @@ export class AlertsService {
       monthlyIncomeResult,
       budgetsResult,
       scheduleResult,
+      nudgesResult,
     ] = results;
 
     const renewals = this.settled(renewalsResult, [], "INSURANCE_RENEWAL");
@@ -221,6 +243,7 @@ export class AlertsService {
     const monthlyIncome = this.settled(monthlyIncomeResult, 0, "BUDGET_OVERSPEND (income lookup)");
     const budgets = this.settled(budgetsResult, [], "BUDGET_OVERSPEND (budgets)");
     const scheduleCandidates: AlertCandidate[] = this.settled(scheduleResult, [], "ACTION_CENTER (schedules)");
+    const nudges = this.settled(nudgesResult, [], "COACH_NUDGE");
 
     for (const policy of renewals) {
       // A renewal date far in the past means the policy lapsed or was renewed without the date
@@ -266,6 +289,9 @@ export class AlertsService {
       }
       const daysUntilDue = Math.round((nextDue.getTime() - today.getTime()) / (24 * 3600 * 1000));
       if (daysUntilDue <= 7) {
+        const period = `${nextDue.getFullYear()}-${String(nextDue.getMonth() + 1).padStart(2, "0")}`;
+        // Already marked paid for that month → nothing to remind about.
+        if (this.loanPayments && (await this.loanPayments.isPaid(loan.id, period).catch(() => false))) continue;
         candidates.push({
           type: "EMI_DUE",
           severity: daysUntilDue <= EMI_DUE_WARNING_WITHIN_DAYS ? "WARNING" : "INFO",
@@ -273,6 +299,8 @@ export class AlertsService {
           message: `₹${Number(loan.emiAmount).toLocaleString("en-IN")} due ${nextDue.toLocaleDateString("en-IN")}.`,
           dedupeKey: `emi-due-${loan.id}-${nextDue.getFullYear()}-${nextDue.getMonth()}`,
           dueDate: nextDue,
+          ...(this.loanPayments ? { actionKind: "EMI", actionPayload: { loanId: loan.id, period, amount: String(loan.emiAmount) }, entityType: "LOAN", entityId: loan.id } : {}),
+          link: "/money/loans",
         });
       }
     }
@@ -383,6 +411,20 @@ export class AlertsService {
     // there's no ordering dependency between them. The previous sequential
     // `for...await` loop issued one DB round-trip at a time for every candidate.
     candidates.push(...scheduleCandidates);
+
+    // Coach nudges (computed by the 08:00 proactive scan) now reach the user in the Action Center.
+    for (const n of nudges) {
+      candidates.push({
+        type: "COACH_NUDGE",
+        severity: n.severity === "CRITICAL" ? "CRITICAL" : n.severity === "WARNING" ? "WARNING" : "INFO",
+        title: "From your coach",
+        message: n.message,
+        dedupeKey: `coach-nudge-${n.id}`,
+        actionKind: "COACH_NUDGE",
+        actionPayload: { nudgeId: n.id },
+        link: "/ai-agent",
+      });
+    }
 
     // The update never touches isRead / dismissedAt / snoozedUntil / resolvedAt, so whatever the
     // user did with a notification survives every refresh.

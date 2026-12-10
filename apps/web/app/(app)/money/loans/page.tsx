@@ -258,6 +258,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { InlineEditForm, EditField } from "@/components/ui/InlineEditForm";
 import { formatINR } from "@/lib/format";
+import { EmiPayments } from "@/components/loans/EmiPayments";
 
 const TYPES: LoanType[] = ["HOME", "CAR", "EDUCATION", "PERSONAL", "BUSINESS", "CREDIT_CARD", "FAMILY", "OTHER"];
 
@@ -468,8 +469,8 @@ export default function LoansPage() {
                   />
                 ) : (
                   <>
-                    <div className="flex items-center justify-between">
-                      <div>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0">
                         <p className="text-ink">{item.lender}</p>
                         <p className="text-xs text-ink-faint">
                           {item.type.replace("_", " ").toLowerCase()} · {item.interestRateAnnual}% p.a. · EMI {formatINR(item.emiAmount)}
@@ -485,6 +486,7 @@ export default function LoansPage() {
                         </button>
                       </div>
                     </div>
+                    <EmiPayments loanId={item.id} emiAmount={item.emiAmount} onChanged={load} />
                     <PrepaymentCalculator loan={item} />
                   </>
                 )}

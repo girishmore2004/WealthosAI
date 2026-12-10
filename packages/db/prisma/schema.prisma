@@ -851,6 +851,7 @@ enum AlertType {
   RECEIVABLE_DUE
   GOAL_CONTRIBUTION_DUE
   SCHEDULE_POSTED
+  COACH_NUDGE
 }
 
 enum AlertSeverity {

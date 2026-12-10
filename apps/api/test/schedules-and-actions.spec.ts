@@ -59,3 +59,10 @@ describe("agent money actions", () => {
     expect(classifyIntentRules("How much did I spend last month?").intent).not.toBe("action_request");
   });
 });
+
+describe("premium schedule — long-running policies", () => {
+  it("still finds today's period for a monthly policy that started many years ago", () => {
+    const spec = { frequency: "MONTHLY" as const, startDate: d("2015-01-10") };
+    expect(days(premiumDueDates(spec, d("2026-12-01"), d("2026-12-31"), 60))).toEqual(["2026-12-10"]);
+  });
+});

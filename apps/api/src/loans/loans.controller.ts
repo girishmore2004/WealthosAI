@@ -1,5 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import { LoansService } from "./loans.service";
+import { LoanPaymentService } from "./loan-payment.service";
+import { RecordLoanPaymentDto } from "./dto/record-loan-payment.dto";
 import { CreateLoanDto } from "./dto/create-loan.dto";
 import { UpdateLoanDto } from "./dto/update-loan.dto";
 import { PrepaymentQueryDto } from "./dto/prepayment-query.dto";
@@ -12,7 +14,7 @@ import { User } from "@wealthos/db";
 @UseGuards(SessionAuthGuard)
 @Controller("loans")
 export class LoansController {
-  constructor(private loansService: LoansService) {}
+  constructor(private loansService: LoansService, private payments: LoanPaymentService) {}
 
   @Get()
   list(@CurrentUser() user: User) {
@@ -74,5 +76,22 @@ export class LoansController {
     @Body() dto: SimulatePrepaymentImpactDto,
   ) {
     return this.loansService.prepaymentImpact(user.id, id, dto.lumpSum, dto.rateChanges ?? []);
+  }
+
+  // --- EMI payments ("mark this month's EMI paid") ------------------------------------------
+
+  @Get(":id/payments")
+  listPayments(@CurrentUser() user: User, @Param("id") id: string) {
+    return this.payments.list(user.id, id);
+  }
+
+  @Post(":id/payments")
+  recordPayment(@CurrentUser() user: User, @Param("id") id: string, @Body() dto: RecordLoanPaymentDto) {
+    return this.payments.record(user.id, id, dto);
+  }
+
+  @Delete(":id/payments/:paymentId")
+  undoPayment(@CurrentUser() user: User, @Param("id") id: string, @Param("paymentId") paymentId: string) {
+    return this.payments.undo(user.id, id, paymentId);
   }
 }

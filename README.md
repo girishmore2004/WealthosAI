@@ -352,6 +352,16 @@ NEXT_PUBLIC_API_URL=http://localhost:4000
   instead.
 - **Uploaded documents** are written to `apps/api/storage/documents/` by default
   (override with `DOCUMENT_STORAGE_PATH`). This directory is gitignored.
+- **Document storage**: local disk by default. Set `DOCUMENT_STORAGE=s3` with `S3_ENDPOINT`,
+  `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (optional `S3_REGION`, default `auto`, and
+  `S3_PREFIX`, default `documents/`) to keep uploads in any S3-compatible store (AWS S3, Cloudflare R2,
+  Backblaze B2, MinIO) so they survive redeploys.
+- **Email digest**: with `BREVO_API_KEY` or `RESEND_API_KEY` set (the same keys used for login
+  codes) and Redis available, users who turn on email notifications get a 07:30 IST summary
+  (daily, or Mondays for weekly). Settings has a "Send me a test email" button.
+- **EMIs**: "Mark EMI paid" on a loan lowers its outstanding principal using the same amortization
+  step as the schedule. It does not add an expense, so EMIs already logged in Expenses are not
+  counted twice.
 - The database schema and app assume **Indian tax years, currency (₹), and tax
   slabs** — this is not a general-purpose/multi-currency personal finance tool.
 
