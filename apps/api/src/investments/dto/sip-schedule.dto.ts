@@ -52,4 +52,9 @@ export class SipScheduleDto {
   @IsOptional()
   @IsDateString()
   effectiveFrom?: string;
+
+  // Optional: how due instalments are handled (ASK = notify me, AUTO = record on the due date).
+  @IsOptional()
+  @IsIn(["OFF", "ASK", "AUTO"])
+  mode?: "OFF" | "ASK" | "AUTO";
 }

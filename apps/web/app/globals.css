@@ -229,6 +229,56 @@ body {
     color: rgb(var(--gain));
   }
 
+  /* Plain form control, same look as components/ui/Input (for inline inputs inside cards). */
+  .input {
+    width: 100%;
+    border-radius: 0.625rem;
+    border: 1px solid rgb(var(--line));
+    background-color: rgb(var(--surface));
+    padding: 0.55rem 0.75rem;
+    font-size: 0.875rem;
+    color: rgb(var(--ink));
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+  .input:focus {
+    outline: none;
+    border-color: rgb(var(--accent));
+    box-shadow: 0 0 0 3px rgb(var(--accent) / 0.15);
+  }
+
+  /* Segmented control (Auto / Ask me / Off). */
+  .segmented {
+    display: inline-flex;
+    border-radius: 999px;
+    border: 1px solid rgb(var(--line));
+    background-color: rgb(var(--surface-muted));
+    padding: 2px;
+  }
+  .segmented > button {
+    border-radius: 999px;
+    padding: 0.25rem 0.7rem;
+    font-size: 0.75rem;
+    color: rgb(var(--ink-faint));
+    transition: background-color 150ms ease, color 150ms ease;
+    white-space: nowrap;
+  }
+  .segmented > button[aria-pressed="true"] {
+    background-color: rgb(var(--surface));
+    color: rgb(var(--ink));
+    font-weight: 600;
+    box-shadow: var(--shadow-card);
+  }
+
+  /* Leave room for the mobile bottom tab bar (and the iPhone home indicator). */
+  .pb-safe-tabbar {
+    padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+  }
+  @media (min-width: 1024px) {
+    .pb-safe-tabbar {
+      padding-bottom: 2.5rem;
+    }
+  }
+
   /* Sidebar navigation items. */
   .nav-item {
     display: flex;

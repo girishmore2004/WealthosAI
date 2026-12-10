@@ -27,6 +27,7 @@ import type {
 
 import { formatINR } from "@/lib/format";
 import { AgentMarkdown } from "@/components/ai/agent-markdown";
+import { AgentMemoryPanel } from "@/components/ai/AgentMemoryPanel";
 type ConversationSummary = {
   id: string;
   title: string;
@@ -232,6 +233,24 @@ export default function AiAgentPage() {
     }
   };
 
+  // Chat attachment (gap A4): the file goes into the document vault first, then its id rides
+  // along with the message so the agent can read it (with your approval where a tool needs one).
+  const [attachment, setAttachment] = useState<{ id: string; name: string } | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const attachFile = async (file: File | undefined) => {
+    if (!file) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const doc = await api.documents.upload(file, { category: /statement/i.test(file.name) ? "BANK_STATEMENT" : "OTHER", tags: "ai-agent" });
+      setAttachment({ id: doc.id, name: file.name });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const sendMessage = async (rawMessage: string) => {
     const text = rawMessage.trim();
 
@@ -254,7 +273,9 @@ export default function AiAgentPage() {
     try {
       const result = await api.agent.chat(text, {
         conversationId,
+        ...(attachment ? { attachments: [{ documentId: attachment.id }] } : {}),
       });
+      setAttachment(null);
 
       setConversationId(result.conversationId);
 
@@ -604,7 +625,31 @@ export default function AiAgentPage() {
               Message your WealthOS AI Agent
             </label>
 
+            {attachment && (
+              <div className="mb-2 flex items-center gap-2 text-xs text-ink-soft">
+                <span className="badge badge-info">📎 {attachment.name}</span>
+                <button type="button" onClick={() => setAttachment(null)} className="text-ink-faint hover:text-loss">
+                  Remove
+                </button>
+              </div>
+            )}
             <div className="flex items-end gap-2 rounded-xl border border-line bg-surface p-2 focus-within:border-marigold-500">
+              <label className={`flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg text-ink-faint hover:bg-surface-muted hover:text-ink ${uploading ? "opacity-50" : ""}`} title="Attach a document (PDF or image)">
+                <span className="sr-only">Attach a document</span>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" />
+                </svg>
+                <input
+                  type="file"
+                  accept=".pdf,.png,.jpg,.jpeg,.webp"
+                  className="sr-only"
+                  disabled={uploading || sending}
+                  onChange={(e) => {
+                    void attachFile(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
               <textarea
                 ref={inputRef}
                 id="agent-message"
@@ -658,9 +703,12 @@ export default function AiAgentPage() {
               <Capability label="Spending and ML insights" />
               <Capability label="Statement processing status" />
               <Capability label="Tasks and approved actions" />
+              <Capability label="Record expenses, SIPs, premiums and money returned (with your approval)" />
               <Capability label="Personalized memory" />
             </ul>
           </div>
+
+          <AgentMemoryPanel />
 
           <div className="panel p-4">
             <h2 className="text-sm font-semibold text-ink">

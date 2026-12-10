@@ -6,6 +6,11 @@ import { FinancialEngineModule } from "../financial-engine/financial-engine.modu
 import { ScenarioStudioModule } from "../scenario-studio/scenario-studio.module";
 import { MlInsightsModule } from "../ml-insights/ml-insights.module";
 import { GoalsModule } from "../../goals/goals.module";
+import { ExpensesModule } from "../../expenses/expenses.module";
+import { InvestmentsModule } from "../../investments/investments.module";
+import { InsuranceModule } from "../../insurance/insurance.module";
+import { ReceivablesModule } from "../../receivables/receivables.module";
+import { MoneyActionToolsService } from "./tools/money-action-tools.service";
 import { NumericConsistencyVerifier } from "../coach/verification/numeric-consistency.verifier";
 import { AgentController } from "./agent.controller";
 import { AgentService } from "./agent.service";
@@ -25,7 +30,7 @@ import { ToolRegistryService } from "./tools/tool-registry.service";
 // The unified agent. It ADDS an entry point (POST /ai/agent/*) in front of the existing AI services and reuses them as tools; it
 // does not replace or modify any of them. PrismaModule is global (PrismaService), and ConfigModule is global.
 @Module({
-  imports: [AiModule, RagModule, AgenticCoachModule, FinancialEngineModule, ScenarioStudioModule, MlInsightsModule, GoalsModule],
+  imports: [AiModule, RagModule, AgenticCoachModule, FinancialEngineModule, ScenarioStudioModule, MlInsightsModule, GoalsModule, ExpensesModule, InvestmentsModule, InsuranceModule, ReceivablesModule],
   controllers: [AgentController],
   providers: [
     NumericConsistencyVerifier,
@@ -35,6 +40,7 @@ import { ToolRegistryService } from "./tools/tool-registry.service";
     MemoryConsolidationService,
     ToolRegistryService,
     BuiltinToolsService,
+    MoneyActionToolsService,
     FinancialAuditService,
     AnalysisToolsService,
     AgentIntentService,

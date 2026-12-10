@@ -43,11 +43,9 @@ async function main() {
   console.log("Seeding WealthOS AI demo data...");
 
   for (const cat of SYSTEM_CATEGORIES) {
-    await prisma.category.upsert({
-      where: { name: cat.name },
-      update: {},
-      create: cat,
-    });
+    // Shared categories: name is unique among rows with ownerUserId NULL (partial index).
+    const existing = await prisma.category.findFirst({ where: { name: cat.name, ownerUserId: null } });
+    if (!existing) await prisma.category.create({ data: cat });
   }
 
   const household = await prisma.household.upsert({

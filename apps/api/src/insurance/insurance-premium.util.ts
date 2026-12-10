@@ -54,3 +54,66 @@ const PERIOD_PATTERNS: Record<PremiumFrequency, RegExp> = {
 /** True when an explicitly supplied period string is valid for the policy's frequency. */
 export const isValidPremiumPeriod = (frequency: PremiumFrequency, period: string): boolean =>
   PERIOD_PATTERNS[frequency].test(period);
+
+// --- Premium schedule (Protect) -------------------------------------------------------------------
+
+export interface PremiumScheduleSpec {
+  frequency: PremiumFrequency;
+  startDate: Date; // first premium due date
+  dueDay?: number | null; // day of month for monthly / quarterly / yearly (defaults to startDate's day)
+  endDate?: Date | null; // last premium date (premium-paying term)
+}
+
+const MONTH_STEP: Partial<Record<PremiumFrequency, number>> = { MONTHLY: 1, QUARTERLY: 3, YEARLY: 12 };
+const utcDay = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+
+/** The k-th due date of a schedule (k = 0 is the first premium). Day-of-month is clamped. */
+export function premiumDueDateAt(spec: PremiumScheduleSpec, k: number): Date {
+  const start = utcDay(spec.startDate);
+  if (spec.frequency === "WEEKLY") return new Date(start.getTime() + k * 7 * 86_400_000);
+  if (spec.frequency === "ONE_TIME") return start;
+  const step = MONTH_STEP[spec.frequency] ?? 12;
+  const monthIndex = start.getUTCMonth() + k * step;
+  const year = start.getUTCFullYear() + Math.floor(monthIndex / 12);
+  const month = ((monthIndex % 12) + 12) % 12;
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const day = Math.min(Math.max(1, spec.dueDay ?? start.getUTCDate()), lastDay);
+  return new Date(Date.UTC(year, month, day));
+}
+
+/**
+ * Every due date of the schedule within [from, to] (inclusive, by calendar day), oldest first,
+ * never after endDate. Bounded so a bad start date can never loop for long.
+ */
+export function premiumDueDates(spec: PremiumScheduleSpec, from: Date, to: Date, max = 600): Date[] {
+  const lo = utcDay(from).getTime();
+  const hi = utcDay(to).getTime();
+  const end = spec.endDate ? utcDay(spec.endDate).getTime() : Number.POSITIVE_INFINITY;
+  const out: Date[] = [];
+  // `max` caps how many dates are RETURNED; the walk itself is bounded separately (≈ 100 years of
+  // weekly premiums), so a policy that started long ago still reaches today's window.
+  const steps = spec.frequency === "ONE_TIME" ? 1 : 5200;
+  for (let k = 0; k < steps && out.length < max; k++) {
+    const d = premiumDueDateAt(spec, k);
+    const t = d.getTime();
+    if (t > hi || t > end) break;
+    if (t >= lo) out.push(d);
+  }
+  return out;
+}
+
+/** The next due date on/after `from`, or null when the schedule has ended. */
+export function nextPremiumDueDate(spec: PremiumScheduleSpec, from: Date): Date | null {
+  const lo = utcDay(from).getTime();
+  const end = spec.endDate ? utcDay(spec.endDate).getTime() : Number.POSITIVE_INFINITY;
+  const count = spec.frequency === "ONE_TIME" ? 1 : 2000;
+  for (let k = 0; k < count; k++) {
+    const d = premiumDueDateAt(spec, k);
+    if (d.getTime() > end) return null;
+    if (d.getTime() >= lo) return d;
+  }
+  return null;
+}
+
+export const isSchedulableFrequency = (f: string): f is PremiumFrequency =>
+  f === "MONTHLY" || f === "QUARTERLY" || f === "YEARLY" || f === "WEEKLY" || f === "ONE_TIME";

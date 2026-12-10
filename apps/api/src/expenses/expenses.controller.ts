@@ -5,6 +5,7 @@ import { ExpenseDeleteModeQueryDto, ExpenseEditScopeQueryDto, UpdateRecurrenceRu
 import { CreateExpenseDto } from "./dto/create-expense.dto";
 import { UpdateExpenseDto } from "./dto/update-expense.dto";
 import { CreateCategoryDto } from "./dto/create-category.dto";
+import { ArchiveCategoryDto, MergeCategoryDto, UpdateCategoryDto } from "./dto/manage-category.dto";
 import { ListExpensesQueryDto } from "./dto/list-expenses-query.dto";
 import { ExpenseAnalyticsQueryDto } from "./dto/expense-analytics-query.dto";
 import { QuickExpenseDto } from "./dto/quick-expense.dto";
@@ -25,14 +26,43 @@ export class ExpensesController {
     private recurrenceGenerator: RecurrenceGeneratorService,
   ) {}
 
+  // Shared categories + the caller's own personal ones (never another user's).
   @Get("categories")
-  listCategories() {
-    return this.expensesService.listCategories();
+  listCategories(@CurrentUser() user: User) {
+    return this.expensesService.listCategories(user.id);
   }
 
+  // Creates a PERSONAL category (Expenses → "Other → add your own"), visible only to the caller.
+  @UseGuards(RateLimitGuard)
+  @RateLimit(60, 3600)
   @Post("categories")
-  createCategory(@Body() dto: CreateCategoryDto) {
-    return this.expensesService.createCategory(dto);
+  createCategory(@CurrentUser() user: User, @Body() dto: CreateCategoryDto) {
+    return this.expensesService.createCategory(dto, user.id);
+  }
+
+  @Get("categories/mine")
+  listOwnCategories(@CurrentUser() user: User) {
+    return this.expensesService.listOwnCategories(user.id);
+  }
+
+  @Patch("categories/:id")
+  renameCategory(@CurrentUser() user: User, @Param("id") id: string, @Body() dto: UpdateCategoryDto) {
+    return this.expensesService.renameCategory(user.id, id, dto.name, dto.type);
+  }
+
+  @Post("categories/:id/archive")
+  archiveCategory(@CurrentUser() user: User, @Param("id") id: string, @Body() dto: ArchiveCategoryDto) {
+    return this.expensesService.setCategoryArchived(user.id, id, dto.archived);
+  }
+
+  @Post("categories/:id/merge")
+  mergeCategory(@CurrentUser() user: User, @Param("id") id: string, @Body() dto: MergeCategoryDto) {
+    return this.expensesService.mergeCategory(user.id, id, dto.intoCategoryId);
+  }
+
+  @Delete("categories/:id")
+  deleteCategory(@CurrentUser() user: User, @Param("id") id: string) {
+    return this.expensesService.deleteCategory(user.id, id);
   }
 
   @Get("expenses")

@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { DocumentsController } from "./documents.controller";
 import { DocumentsService } from "./documents.service";
 import { LocalDiskStorageAdapter } from "./adapters/local-disk-storage.adapter";
+import { S3StorageAdapter, s3ConfigFromEnv } from "./adapters/s3-storage.adapter";
 import { MockOcrAdapter } from "./adapters/mock-ocr.adapter";
 import { TesseractOcrAdapter } from "./adapters/tesseract-ocr.adapter";
 import { OCR_ADAPTER, ocrAdapterFactory } from "./adapters/ocr-adapter.factory";
@@ -31,7 +32,22 @@ import { CopilotIngestionModule } from "../ai/copilot-ingestion/copilot-ingestio
     DocumentsService,
     DocumentEntityService,
     DocumentReconciliationService,
-    LocalDiskStorageAdapter,
+    // Storage backend. The injection token stays LocalDiskStorageAdapter so no consumer changes:
+    // DOCUMENT_STORAGE=s3 (+ S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY,
+    // optional S3_REGION / S3_PREFIX) switches to S3-compatible object storage; anything else keeps
+    // the local disk exactly as before.
+    {
+      provide: LocalDiskStorageAdapter,
+      useFactory: () => {
+        if ((process.env.DOCUMENT_STORAGE ?? "").toLowerCase() === "s3") {
+          const cfg = s3ConfigFromEnv();
+          if (cfg) return new S3StorageAdapter(cfg);
+          // eslint-disable-next-line no-console
+          console.warn("DOCUMENT_STORAGE=s3 but S3_* settings are incomplete — using local disk storage.");
+        }
+        return new LocalDiskStorageAdapter();
+      },
+    },
     MockOcrAdapter,
     TesseractOcrAdapter,
     // NEW — actually performs OCR asynchronously; see its own doc comment.

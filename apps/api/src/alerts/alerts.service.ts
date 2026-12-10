@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { LoansService } from "../loans/loans.service";
 import { InsuranceService } from "../insurance/insurance.service";
@@ -7,7 +7,9 @@ import { ExpensesService } from "../expenses/expenses.service";
 import { BusinessService } from "../business/business.service";
 import { DocumentsService } from "../documents/documents.service";
 import { IncomeService } from "../income/income.service";
-import { AlertSeverity, AlertType } from "@wealthos/db";
+import { AlertSeverity, AlertType, Prisma } from "@wealthos/db";
+import { ActionVerb, ActInput, ScheduleRunnerService } from "../schedules/schedule-runner.service";
+import { LoanPaymentService } from "../loans/loan-payment.service";
 
 interface AlertCandidate {
   type: AlertType;
@@ -16,7 +18,19 @@ interface AlertCandidate {
   message: string;
   dedupeKey: string;
   dueDate?: Date;
+  // Action Center (optional): what the notification can do and where it links.
+  actionKind?: string;
+  actionPayload?: Prisma.InputJsonValue;
+  entityType?: string;
+  entityId?: string;
+  link?: string;
 }
+
+// A user budget for a category: alert at 80 % (warning) and 100 % (critical) of it.
+const BUDGET_WARNING_SHARE = 0.8;
+// A policy whose renewal date passed more than this many days ago is treated as lapsed / handled
+// elsewhere and stops raising the "renews soon" alert.
+const LAPSED_RENEWAL_GRACE_DAYS = 60;
 
 // BUDGET_OVERSPEND was previously a single hardcoded ₹15,000 absolute rupee figure —
 // the audit correctly flagged this as meaning very different things for a ₹40k/month
@@ -63,12 +77,22 @@ export class AlertsService {
     private businessService: BusinessService,
     private documentsService: DocumentsService,
     private incomeService: IncomeService,
+    @Optional() private schedules?: ScheduleRunnerService,
+    @Optional() private loanPayments?: LoanPaymentService,
   ) {}
 
+  // Dismissed, snoozed (until their date) and completed alerts are hidden from the list.
   async list(userId: string, unreadOnly = false) {
+    const now = new Date();
     return this.prisma.client.alert.findMany({
-      where: { userId, ...(unreadOnly ? { isRead: false } : {}) },
-      orderBy: [{ isRead: "asc" }, { createdAt: "desc" }],
+      where: {
+        userId,
+        ...(unreadOnly ? { isRead: false } : {}),
+        dismissedAt: null,
+        resolvedAt: null,
+        OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: now } }],
+      },
+      orderBy: [{ isRead: "asc" }, { dueDate: "asc" }, { createdAt: "desc" }],
     });
   }
 
@@ -76,8 +100,47 @@ export class AlertsService {
     return this.prisma.client.alert.updateMany({ where: { id, userId }, data: { isRead: true } });
   }
 
+  async markAllRead(userId: string) {
+    return this.prisma.client.alert.updateMany({ where: { userId, isRead: false }, data: { isRead: true } });
+  }
+
+  // SOFT dismiss: previously the row was deleted, so the next refresh re-created it from the same
+  // dedupeKey and the alert came straight back. Now it stays dismissed while its condition lasts.
   async dismiss(userId: string, id: string) {
-    return this.prisma.client.alert.deleteMany({ where: { id, userId } });
+    return this.prisma.client.alert.updateMany({ where: { id, userId }, data: { dismissedAt: new Date(), isRead: true } });
+  }
+
+  async snooze(userId: string, id: string, days: number) {
+    if (!Number.isFinite(days) || days < 1 || days > 30) throw new BadRequestException("Snooze for 1 to 30 days");
+    const until = new Date(Date.now() + days * 86_400_000);
+    return this.prisma.client.alert.updateMany({ where: { id, userId }, data: { snoozedUntil: until } });
+  }
+
+  /**
+   * Action Center: one button on a notification → one existing service call (see
+   * ScheduleRunnerService.act). On success the alert is marked done and disappears.
+   */
+  async act(userId: string, id: string, verb: ActionVerb, input: ActInput = {}) {
+    const alert = await this.prisma.client.alert.findFirst({ where: { id, userId } });
+    if (!alert) throw new NotFoundException("Notification not found");
+    if (alert.resolvedAt) throw new BadRequestException("This was already handled.");
+    if (!alert.actionKind) throw new BadRequestException("This notification has no actions.");
+    const payload = (alert.actionPayload ?? {}) as Record<string, unknown>;
+    let result: unknown;
+    if (alert.actionKind === "EMI") {
+      // Mark this month's EMI paid: reduces the loan's outstanding principal (no expense is created).
+      if (!this.loanPayments || (verb !== "PAID" && verb !== "PAID_AMOUNT")) throw new BadRequestException(`"${verb}" is not available for this notification.`);
+      result = await this.loanPayments.record(userId, String(payload.loanId), { period: String(payload.period), ...(verb === "PAID_AMOUNT" && input.amount ? { amount: input.amount } : {}), ...(input.date ? { paidAt: input.date } : {}) });
+    } else if (alert.actionKind === "COACH_NUDGE") {
+      // "Got it": the nudge is dismissed in the coach too, so it does not come back.
+      await this.prisma.client.coachNudge.updateMany({ where: { id: String(payload.nudgeId), userId }, data: { dismissed: true } });
+      result = { ok: true };
+    } else {
+      if (!this.schedules) throw new BadRequestException("This notification has no actions.");
+      result = await this.schedules.act(userId, { actionKind: alert.actionKind, actionPayload: alert.actionPayload }, verb, input);
+    }
+    await this.prisma.client.alert.update({ where: { id: alert.id }, data: { resolvedAt: new Date(), isRead: true } });
+    return { alertId: alert.id, verb, result };
   }
 
   // Used by refresh() to degrade gracefully: each of the 8 rules' data source is
@@ -143,6 +206,15 @@ export class AlertsService {
       this.documentsService.expiringSoon(userId, 30),
       this.businessService.upcomingObligationsForUser(userId, 14),
       this.incomeService.monthlyForecast(userId),
+      // Wrapped so a missing table / mock can only skip these rules, never fail the refresh.
+      (async () => this.prisma.client.budget.findMany({ where: { userId } }))(),
+      (async () => (this.schedules ? this.schedules.actionCandidates(userId, now) : []))(),
+      (async () =>
+        this.prisma.client.coachNudge.findMany({
+          where: { userId, dismissed: false, createdAt: { gte: new Date(now.getTime() - 30 * 86_400_000) } },
+          orderBy: { createdAt: "desc" },
+          take: 10,
+        }))(),
     ]);
 
     const [
@@ -155,6 +227,9 @@ export class AlertsService {
       expiringDocsResult,
       obligationsResult,
       monthlyIncomeResult,
+      budgetsResult,
+      scheduleResult,
+      nudgesResult,
     ] = results;
 
     const renewals = this.settled(renewalsResult, [], "INSURANCE_RENEWAL");
@@ -166,19 +241,42 @@ export class AlertsService {
     const expiringDocs = this.settled(expiringDocsResult, [], "DOCUMENT_EXPIRY");
     const obligations = this.settled(obligationsResult, [], "BUSINESS_OBLIGATION_DUE");
     const monthlyIncome = this.settled(monthlyIncomeResult, 0, "BUDGET_OVERSPEND (income lookup)");
+    const budgets = this.settled(budgetsResult, [], "BUDGET_OVERSPEND (budgets)");
+    const scheduleCandidates: AlertCandidate[] = this.settled(scheduleResult, [], "ACTION_CENTER (schedules)");
+    const nudges = this.settled(nudgesResult, [], "COACH_NUDGE");
 
     for (const policy of renewals) {
+      // A renewal date far in the past means the policy lapsed or was renewed without the date
+      // being updated: stop nagging "renews soon" forever (gap #6). A recently passed date is
+      // shown as passed, not as upcoming.
+      const daysPast = Math.floor((today.getTime() - policy.renewalDate.getTime()) / 86_400_000);
+      if (daysPast > LAPSED_RENEWAL_GRACE_DAYS) continue;
+      const passed = daysPast > 0;
       candidates.push({
         type: "INSURANCE_RENEWAL",
         severity: "WARNING",
-        title: `${policy.provider} ${policy.type.toLowerCase()} policy renews soon`,
-        message: `Renewal due ${policy.renewalDate.toLocaleDateString("en-IN")}. Premium: ₹${Number(policy.premiumAmount).toLocaleString("en-IN")}.`,
+        title: passed ? `${policy.provider} ${policy.type.toLowerCase()} renewal date has passed` : `${policy.provider} ${policy.type.toLowerCase()} policy renews soon`,
+        message: passed
+          ? `Renewal was due ${policy.renewalDate.toLocaleDateString("en-IN")}. If you renewed it, update the renewal date in Protect.`
+          : `Renewal due ${policy.renewalDate.toLocaleDateString("en-IN")}. Premium: ₹${Number(policy.premiumAmount).toLocaleString("en-IN")}.`,
+        link: `/protect?policy=${policy.id}`,
+        entityType: "INSURANCE_POLICY",
+        entityId: policy.id,
         dedupeKey: `insurance-renewal-${policy.id}`,
         dueDate: policy.renewalDate,
       });
     }
 
     for (const loan of loans) {
+      // A loan that is paid off (nothing outstanding) or past its tenure has no EMI due (gap #5).
+      const outstanding = (loan as { outstandingPrincipal?: unknown }).outstandingPrincipal;
+      if (outstanding !== undefined && outstanding !== null && Number(outstanding) <= 0) continue;
+      const tenure = (loan as { tenureMonths?: number }).tenureMonths;
+      if (tenure) {
+        const end = new Date(loan.startDate);
+        end.setMonth(end.getMonth() + tenure);
+        if (end < today) continue;
+      }
       const dueDay = loan.startDate.getDate();
       let nextDue = dateForDayInMonth(now.getFullYear(), now.getMonth(), dueDay);
       // Both sides are midnight-normalized before comparing. The previous version
@@ -191,6 +289,9 @@ export class AlertsService {
       }
       const daysUntilDue = Math.round((nextDue.getTime() - today.getTime()) / (24 * 3600 * 1000));
       if (daysUntilDue <= 7) {
+        const period = `${nextDue.getFullYear()}-${String(nextDue.getMonth() + 1).padStart(2, "0")}`;
+        // Already marked paid for that month → nothing to remind about.
+        if (this.loanPayments && (await this.loanPayments.isPaid(loan.id, period).catch(() => false))) continue;
         candidates.push({
           type: "EMI_DUE",
           severity: daysUntilDue <= EMI_DUE_WARNING_WITHIN_DAYS ? "WARNING" : "INFO",
@@ -198,6 +299,8 @@ export class AlertsService {
           message: `₹${Number(loan.emiAmount).toLocaleString("en-IN")} due ${nextDue.toLocaleDateString("en-IN")}.`,
           dedupeKey: `emi-due-${loan.id}-${nextDue.getFullYear()}-${nextDue.getMonth()}`,
           dueDate: nextDue,
+          ...(this.loanPayments ? { actionKind: "EMI", actionPayload: { loanId: loan.id, period, amount: String(loan.emiAmount) }, entityType: "LOAN", entityId: loan.id } : {}),
+          link: "/money/loans",
         });
       }
     }
@@ -245,7 +348,25 @@ export class AlertsService {
     const criticalThreshold =
       monthlyIncome > 0 ? monthlyIncome * OVERSPEND_CRITICAL_PERCENT_OF_INCOME : OVERSPEND_FALLBACK_CRITICAL_THRESHOLD;
 
-    const overspentWantCategories = breakdown.filter((b) => b.type === "WANT" && b.total > warningThreshold);
+    // Categories with a user-set monthly budget are judged against THAT budget (gap #9): warning
+    // at 80 %, critical at 100 %. Categories without a budget keep the original income-based rule.
+    const budgetByCategory = new Map(budgets.map((b) => [b.categoryId, Number(b.monthlyAmount)]));
+    for (const cat of breakdown) {
+      const limit = budgetByCategory.get(cat.categoryId);
+      if (!limit || limit <= 0) continue;
+      if (cat.total < limit * BUDGET_WARNING_SHARE) continue;
+      const over = cat.total >= limit;
+      candidates.push({
+        type: "BUDGET_OVERSPEND",
+        severity: over ? "CRITICAL" : "WARNING",
+        title: over ? `${cat.name} is over budget this month` : `${cat.name} is close to its budget`,
+        message: `₹${cat.total.toLocaleString("en-IN")} of your ₹${limit.toLocaleString("en-IN")} budget (${Math.round((cat.total / limit) * 100)}%).`,
+        dedupeKey: `budget-overspend-${cat.categoryId}-${now.getFullYear()}-${now.getMonth()}`,
+        link: "/money/expenses",
+      });
+    }
+
+    const overspentWantCategories = breakdown.filter((b) => b.type === "WANT" && b.total > warningThreshold && !budgetByCategory.has(b.categoryId));
     for (const cat of overspentWantCategories) {
       candidates.push({
         type: "BUDGET_OVERSPEND",
@@ -289,12 +410,37 @@ export class AlertsService {
     // Parallelized: each upsert targets an independent (userId, dedupeKey) row, so
     // there's no ordering dependency between them. The previous sequential
     // `for...await` loop issued one DB round-trip at a time for every candidate.
+    candidates.push(...scheduleCandidates);
+
+    // Coach nudges (computed by the 08:00 proactive scan) now reach the user in the Action Center.
+    for (const n of nudges) {
+      candidates.push({
+        type: "COACH_NUDGE",
+        severity: n.severity === "CRITICAL" ? "CRITICAL" : n.severity === "WARNING" ? "WARNING" : "INFO",
+        title: "From your coach",
+        message: n.message,
+        dedupeKey: `coach-nudge-${n.id}`,
+        actionKind: "COACH_NUDGE",
+        actionPayload: { nudgeId: n.id },
+        link: "/ai-agent",
+      });
+    }
+
+    // The update never touches isRead / dismissedAt / snoozedUntil / resolvedAt, so whatever the
+    // user did with a notification survives every refresh.
     await Promise.all(
       candidates.map((c) =>
         this.prisma.client.alert.upsert({
           where: { userId_dedupeKey: { userId, dedupeKey: c.dedupeKey } },
           create: { ...c, userId },
-          update: { title: c.title, message: c.message, severity: c.severity, dueDate: c.dueDate },
+          update: {
+            title: c.title,
+            message: c.message,
+            severity: c.severity,
+            dueDate: c.dueDate,
+            ...(c.actionKind !== undefined ? { actionKind: c.actionKind, actionPayload: c.actionPayload, entityType: c.entityType, entityId: c.entityId } : {}),
+            ...(c.link !== undefined ? { link: c.link } : {}),
+          },
         }),
       ),
     );
@@ -304,6 +450,11 @@ export class AlertsService {
     const activeDedupeKeys = candidates.map((c) => c.dedupeKey);
     await this.prisma.client.alert.deleteMany({
       where: { userId, isRead: false, dedupeKey: { notIn: activeDedupeKeys } },
+    });
+    // Dismissed / completed alerts are kept only while their condition is still live; once it is
+    // gone they are cleared, so a NEW occurrence later shows up again.
+    await this.prisma.client.alert.deleteMany({
+      where: { userId, dedupeKey: { notIn: activeDedupeKeys }, OR: [{ dismissedAt: { not: null } }, { resolvedAt: { not: null } }] },
     });
 
     return this.list(userId);

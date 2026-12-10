@@ -10,6 +10,7 @@ import { CreateValuationDto } from "./dto/create-valuation.dto";
 import { SipScheduleDto } from "./dto/sip-schedule.dto";
 import { UpdateCashflowDto } from "./dto/update-cashflow.dto";
 import { SipInstallmentDto } from "./dto/sip-installment.dto";
+import { SipModeDto } from "./dto/sip-mode.dto";
 import { ListTransactionsQueryDto } from "./dto/list-transactions-query.dto";
 import { InvestmentPortfolioService } from "./investment-portfolio.service";
 
@@ -134,6 +135,13 @@ export class InvestmentLedgerController {
   @Post(":id/sip/installments")
   recordInstallment(@CurrentUser() user: User, @Param("id") id: string, @Body() dto: SipInstallmentDto) {
     return this.ledger.recordSipInstallment(user.id, id, dto);
+  }
+
+  // Auto / Ask me / Off for this SIP. Switching to AUTO starts from today (never back-fills).
+  @RateLimit(60, 3600)
+  @Put(":id/sip/mode")
+  setMode(@CurrentUser() user: User, @Param("id") id: string, @Body() dto: SipModeDto) {
+    return this.ledger.setSipMode(user.id, id, dto.mode);
   }
 
   @RateLimit(300, 3600)

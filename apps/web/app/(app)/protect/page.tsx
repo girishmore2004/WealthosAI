@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/Input";
 import { InlineEditForm, EditField } from "@/components/ui/InlineEditForm";
 import { formatINR } from "@/lib/format";
 import { PolicyDocuments } from "@/components/protect/PolicyDocuments";
+import { PremiumScheduleRow } from "@/components/protect/PremiumSchedulePanel";
 
 const TYPES: InsuranceType[] = [
   "HEALTH",
@@ -118,6 +119,11 @@ export default function ProtectPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  // Deep link from a notification: /protect?policy=<id> opens that policy's premium schedule.
+  const [focusPolicyId, setFocusPolicyId] = useState<string | null>(null);
+  useEffect(() => {
+    setFocusPolicyId(new URLSearchParams(window.location.search).get("policy"));
+  }, []);
 
   const load = () => {
     setLoading(true);
@@ -466,8 +472,8 @@ export default function ProtectPage() {
                     }
                   />
                 ) : (
-                  <div className="flex items-center justify-between">
-                    <div>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
                       <p className="text-ink">
                         {item.provider}
                       </p>
@@ -498,7 +504,7 @@ export default function ProtectPage() {
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                       <span className="money text-ink">
                         {formatINR(item.coverageAmount)} cover
                       </span>
@@ -535,6 +541,10 @@ export default function ProtectPage() {
                       </button>
                     </div>
                   </div>
+                )}
+
+                {editingId !== item.id && (
+                  <PremiumScheduleRow policy={item} onChanged={load} autoOpen={focusPolicyId === item.id} />
                 )}
 
                 {openDocsId === item.id &&

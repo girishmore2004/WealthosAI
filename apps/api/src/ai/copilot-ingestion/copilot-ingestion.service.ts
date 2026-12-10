@@ -211,7 +211,7 @@ export class CopilotIngestionService {
     const allParsed = [...deterministicallyParsed, ...aiRecovered].slice(0, MAX_LINES_PER_BATCH);
 
     const [categories, existingExpenses, subscriptions, allTransactionPoints] = await Promise.all([
-      this.expenses.listCategories(),
+      this.expenses.listCategories(userId),
       this.expenses.list(userId) as unknown as Promise<{ id: string; merchant: string | null; amount: unknown; spentAt: Date }[]>,
       this.expenses.detectSubscriptions(userId) as unknown as Promise<SubscriptionCandidate[]>,
       this.features.transactionPoints(userId),

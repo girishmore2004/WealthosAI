@@ -47,6 +47,7 @@ export interface PortfolioHoldingInput {
   contributionStartDate: Date | null;
   contributionEndDate: Date | null;
   sipCancelledAt: Date | null;
+  sipMode?: string | null; // Auto / Ask me (optional: older callers and tests omit it)
   latestValuation: { value: Prisma.Decimal.Value; valuedAt: Date } | null;
 }
 
@@ -214,6 +215,7 @@ export function buildPortfolio(
       returnRatio: pct(ratio),
       xirr: rateString(holdingXirr.rate),
       sipStatus: status,
+      sipMode: (h.sipMode ?? "OFF") as "OFF" | "ASK" | "AUTO",
       plannedMonthly: hPlannedMonthly ? toMoneyString(hPlannedMonthly) : null,
       contributedThisMonth: toMoneyString(hMonth),
       contributedThisYear: toMoneyString(hYear),

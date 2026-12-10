@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/Button";
 import { emitFinancialChange } from "@/lib/financial-events";
 import { formatINR } from "@/lib/format";
 import { formatDay } from "@/lib/dates";
+import { ScheduleModeSwitch } from "@/components/schedules/ScheduleModeSwitch";
+import type { ScheduleMode } from "@wealthos/types";
 
 const errText = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
 
@@ -181,9 +183,29 @@ export function SipInstallments({ investmentId, version, onChanged }: { investme
 }
 
 /** Every recurring schedule at a glance, with the controls that matter. */
-export function SipManager({ holdings, onChanged }: { holdings: PortfolioHoldingDTO[]; onChanged: (message: string) => void }) {
+export function SipManager({ holdings, onChanged, focusId }: { holdings: PortfolioHoldingDTO[]; onChanged: (message: string) => void; focusId?: string | null }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [modeBusy, setModeBusy] = useState<string | null>(null);
+  useEffect(() => {
+    if (focusId) setOpenId(focusId);
+  }, [focusId]);
+
+  // Auto = record each instalment on its due date (from today on, never back-filled);
+  // Ask me = a notification on the due date, recorded only when you tap Paid.
+  const changeMode = async (id: string, mode: ScheduleMode) => {
+    setModeBusy(id);
+    setError(null);
+    try {
+      await api.investments.setSipMode(id, mode);
+      emitFinancialChange("investment");
+      onChanged(mode === "AUTO" ? "Auto on — instalments from today will be recorded on their due date." : mode === "ASK" ? "You'll be asked to confirm each instalment on its due date." : "Reminders for this SIP are off.");
+    } catch (err) {
+      setError(errText(err, "Could not change how this SIP is handled."));
+    } finally {
+      setModeBusy(null);
+    }
+  };
   const sips = holdings.filter((h) => h.sipStatus !== "NONE");
   const order: Record<SipStatus, number> = { ACTIVE: 0, PAUSED: 1, COMPLETED: 2, CANCELLED: 3, NONE: 4 };
   sips.sort((a, b) => order[a.sipStatus] - order[b.sipStatus]);
@@ -212,6 +234,9 @@ export function SipManager({ holdings, onChanged }: { holdings: PortfolioHolding
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
+                {(h.sipStatus === "ACTIVE" || h.sipStatus === "PAUSED") && (
+                  <ScheduleModeSwitch label="" modes={["AUTO", "ASK", "OFF"]} value={(h.sipMode ?? "ASK") as ScheduleMode} disabled={modeBusy === h.id} onChange={(m) => void changeMode(h.id, m)} />
+                )}
                 <SipLifecycleButtons investmentId={h.id} status={h.sipStatus} onChanged={onChanged} onError={setError} />
                 <button type="button" aria-expanded={openId === h.id} onClick={() => setOpenId(openId === h.id ? null : h.id)} className="text-xs font-medium text-marigold-600 hover:underline">
                   {openId === h.id ? "Hide instalments" : "Instalments"}

@@ -5,7 +5,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "WealthOS AI — Understand, grow, and protect your money",
   description:
-    "A personal wealth operating system for India: daily spending, investments, loans, tax, insurance, goals, and family finance in one place.",
+    "A personal wealth operating system for India: spending, income, investments and SIPs, insurance, loans, goals, emergency fund and money lent in one place — with Auto or Ask-me schedules and one AI Agent that explains your own numbers.",
 };
 
 // Runs before first paint so the saved (or system) theme and sidebar state apply without a flash.

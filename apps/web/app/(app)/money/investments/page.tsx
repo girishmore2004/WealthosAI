@@ -76,6 +76,16 @@ export default function InvestmentsPage() {
   const [portfolio, setPortfolio] = useState<InvestmentPortfolioDTO | null>(null);
   const [filter, setFilter] = useState<FilterKey>("ALL");
   const [tab, setTab] = useState<TabKey>("holdings");
+  // Deep link from a notification or the Upcoming strip: /money/investments?tab=sips&holding=<id>
+  // opens that tab (and that SIP's instalments) once, when the page opens. Clicking tabs afterwards
+  // does not rewrite the address.
+  const [focusHolding, setFocusHolding] = useState<string | null>(null);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const t = q.get("tab");
+    if (t && TABS.some((x) => x.key === t)) setTab(t as TabKey);
+    setFocusHolding(q.get("holding"));
+  }, []);
   const [portfolioProjection, setPortfolioProjection] = useState<PortfolioProjectionDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -244,7 +254,7 @@ export default function InvestmentsPage() {
 
       {tab === "sips" && (
         <Card title="Recurring investments (SIPs)">
-          <SipManager holdings={portfolio?.holdings ?? []} onChanged={done} />
+          <SipManager holdings={portfolio?.holdings ?? []} onChanged={done} focusId={focusHolding} />
         </Card>
       )}
 

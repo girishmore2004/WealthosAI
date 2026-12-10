@@ -35,6 +35,7 @@ export interface SipGenerationResult {
 }
 
 const DAY_MS = 86_400_000;
+const startOfUtcDay = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 const MAX_FUTURE_DAYS = 1; // absorbs client/server timezone drift; anything later has not happened yet
 
 // Dated cashflows + valuations + SIP schedule for investments. Every method is scoped by
@@ -67,7 +68,7 @@ export class InvestmentLedgerService {
   private async owned(userId: string, investmentId: string) {
     const inv = await this.prisma.client.investment.findFirst({
       where: { id: investmentId, userId },
-      select: { id: true, name: true, type: true, purchaseDate: true, monthlyContribution: true, contributionDay: true, contributionStartDate: true, contributionEndDate: true, sipActive: true, sipPausedAt: true, sipCancelledAt: true, contributionFrequency: true, expectedAnnualReturn: true },
+      select: { id: true, name: true, type: true, purchaseDate: true, monthlyContribution: true, contributionDay: true, contributionStartDate: true, contributionEndDate: true, sipActive: true, sipPausedAt: true, sipCancelledAt: true, contributionFrequency: true, expectedAnnualReturn: true, sipMode: true, sipAutoFrom: true },
     });
     if (!inv) throw new NotFoundException("Investment not found");
     return inv;
@@ -346,6 +347,13 @@ export class InvestmentLedgerService {
         sipCancelledAt: dto.active ? null : inv.sipCancelledAt,
         // Only written when supplied: an assumption for projections, never an actual value.
         ...(dto.expectedAnnualReturn !== undefined ? { expectedAnnualReturn: dto.expectedAnnualReturn } : {}),
+        // How due instalments are handled. Explicit choice wins; a brand-new schedule defaults to
+        // ASK (notify + confirm), which records nothing on its own — the same as before.
+        ...(dto.mode
+          ? { sipMode: dto.mode, sipAutoFrom: dto.mode === "AUTO" ? (inv.sipMode === "AUTO" && inv.sipAutoFrom ? inv.sipAutoFrom : startOfUtcDay(now)) : null }
+          : inv.sipMode === "OFF"
+            ? { sipMode: "ASK" as const }
+            : {}),
       },
     });
     if (reason) await this.logChange(userId, investmentId, reason === "CREATED" ? startDate : effectiveFrom, dto.monthlyContribution, frequency, reason);
@@ -552,7 +560,10 @@ export class InvestmentLedgerService {
   // existed". Re-running never creates a second row, and generated rows are plain cashflows —
   // they can never become templates themselves. Periods the user recorded as skipped / failed /
   // pending are held back, and each period uses the amount that applied on its date.
-  async generateSipContributions(userId: string, investmentId: string, asOf: Date = new Date()): Promise<SipGenerationResult> {
+  //
+  // `opts.notBefore` (AUTO mode only): ignore periods scheduled before this date, so turning AUTO on
+  // never back-fills months the user did not confirm. Omitted (the Generate button) = unchanged.
+  async generateSipContributions(userId: string, investmentId: string, asOf: Date = new Date(), opts: { notBefore?: Date | null } = {}): Promise<SipGenerationResult> {
     const inv = await this.owned(userId, investmentId);
     const result: SipGenerationResult = { investmentId, created: [], alreadyExisted: [], held: [] };
     if (!inv.sipActive || !inv.monthlyContribution || !inv.contributionStartDate) return result;
@@ -562,17 +573,21 @@ export class InvestmentLedgerService {
     const contributionDay = inv.contributionDay ?? inv.contributionStartDate.getUTCDate();
 
     const schedule = { frequency, contributionDay, startDate: inv.contributionStartDate, endDate: inv.contributionEndDate };
-    let due = dueSipPeriods(schedule, asOf);
+    let due = dueSipPeriods(schedule, asOf, opts.notBefore ? { after: new Date(opts.notBefore.getTime() - DAY_MS) } : {});
 
     // Only a schedule LONGER than the per-run cap needs a cursor: otherwise the cap keeps selecting
     // the OLDEST periods and the newest are never created. Resume after the latest contribution
     // already generated. Ordinary schedules never run this query and fill any gap, as before.
-    if (due.length >= maxPeriodsPerRun(frequency)) {
+    if (!opts.notBefore && due.length >= maxPeriodsPerRun(frequency)) {
       const latest = await this.prisma.client.investmentCashflow.aggregate({
         where: { investmentId, userId, type: "CONTRIBUTION", origin: "RECURRING" },
         _max: { occurredAt: true },
       });
       due = dueSipPeriods(schedule, asOf, { after: latest._max.occurredAt });
+    }
+    if (opts.notBefore) {
+      const floor = startOfUtcDay(opts.notBefore).getTime();
+      due = due.filter((p) => p.occurredAt.getTime() >= floor);
     }
     if (due.length === 0) return result;
 
@@ -624,6 +639,59 @@ export class InvestmentLedgerService {
       }
     }
     return result;
+  }
+
+  // --- Auto / Ask me ------------------------------------------------------------------------------
+  // ASK (default for every existing schedule) = nothing is recorded until the user confirms an
+  // instalment (from the notification or the Instalments list). AUTO = the nightly runner records
+  // due instalments, but only those scheduled on/after sipAutoFrom (the day AUTO was chosen).
+  async setSipMode(userId: string, investmentId: string, mode: "OFF" | "ASK" | "AUTO") {
+    const inv = await this.owned(userId, investmentId);
+    if (mode !== "OFF" && (!inv.monthlyContribution || !inv.contributionStartDate)) {
+      throw new BadRequestException("Set up a recurring schedule first.");
+    }
+    const now = new Date();
+    const autoFrom = mode === "AUTO" ? (inv.sipMode === "AUTO" && inv.sipAutoFrom ? inv.sipAutoFrom : startOfUtcDay(now)) : null;
+    await this.prisma.client.investment.update({ where: { id: investmentId }, data: { sipMode: mode, sipAutoFrom: autoFrom } });
+    if (inv.monthlyContribution && inv.sipMode !== mode) {
+      await this.logChange(userId, investmentId, now, inv.monthlyContribution as Prisma.Decimal.Value, (inv.contributionFrequency ?? "MONTHLY") as SipFrequency, `MODE_${mode}`);
+    }
+    await this.record("investment.sip.mode", userId, { investmentId, mode });
+    return { investmentId, mode, autoFrom: autoFrom ? autoFrom.toISOString() : null };
+  }
+
+  /** AUTO schedules: record due instalments from sipAutoFrom on. Used by the nightly runner. */
+  async runAutoSips(userId: string, asOf: Date = new Date()): Promise<SipGenerationResult[]> {
+    const rows = await this.prisma.client.investment.findMany({ where: { userId, sipActive: true, sipMode: "AUTO" }, select: { id: true, sipAutoFrom: true } });
+    const out: SipGenerationResult[] = [];
+    for (const r of rows) out.push(await this.generateSipContributions(userId, r.id, asOf, { notBefore: r.sipAutoFrom ?? startOfUtcDay(asOf) }));
+    return out;
+  }
+
+  /** ASK schedules: instalments that fell due and are not recorded / skipped yet (newest 6 each). */
+  async pendingAskInstallments(userId: string, asOf: Date = new Date()) {
+    const rows = await this.prisma.client.investment.findMany({ where: { userId, sipActive: true, sipMode: "ASK" }, select: { id: true, name: true } });
+    const out: Array<{ investmentId: string; name: string; periodKey: string; scheduledFor: string; amount: string | null; state: string }> = [];
+    for (const r of rows) {
+      const list = await this.listSipInstallments(userId, r.id, asOf);
+      for (const i of list.filter((x) => x.state === "DUE" || x.state === "PENDING").slice(0, 6)) {
+        out.push({ investmentId: r.id, name: r.name, periodKey: i.periodKey, scheduledFor: i.scheduledFor, amount: i.amount, state: i.state });
+      }
+    }
+    return out;
+  }
+
+  /** Next scheduled instalment of every active SIP (for reminders and the Upcoming strip). */
+  async upcomingSips(userId: string, asOf: Date = new Date()) {
+    const rows = await this.prisma.client.investment.findMany({
+      where: { userId, sipActive: true, monthlyContribution: { not: null }, contributionStartDate: { not: null } },
+    });
+    return rows
+      .map((inv) => {
+        const next = nextSipOccurrence(this.scheduleOf(inv), asOf);
+        return next ? { investmentId: inv.id, name: inv.name, mode: inv.sipMode, date: next.toISOString(), amount: toMoneyString(toDecimal(inv.monthlyContribution)) } : null;
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
   }
 
   async generateAllDueSipContributions(userId: string, asOf: Date = new Date()): Promise<SipGenerationResult[]> {

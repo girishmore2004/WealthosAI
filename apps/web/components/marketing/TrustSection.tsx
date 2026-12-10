@@ -9,11 +9,11 @@ const points: { title: string; description: string }[] = [
   },
   {
     title: "PII is redacted before any AI call",
-    description: "Emails, phone numbers, PAN, and Aadhaar-shaped text are stripped from free text before it ever reaches a model.",
+    description: "Emails, phone numbers, PAN and Aadhaar-shaped text are stripped before anything reaches an AI model. Your personal categories and documents are visible only to you.",
   },
   {
-    title: "Human approval for AI-suggested writes",
-    description: "Copilot Ingestion never creates an expense automatically - every suggestion sits in a review queue until you approve it.",
+    title: "Nothing changes without your rules",
+    description: "The AI Agent records only after you approve its card, imported statements wait in a review queue, and schedules follow the Auto or Ask me choice you set.",
   },
 ];
 
@@ -26,7 +26,7 @@ export function TrustSection() {
       </div>
       <div className="grid gap-6 sm:grid-cols-2">
         {points.map((point) => (
-          <div key={point.title} className="border-l-2 border-marigold-500 pl-4">
+          <div key={point.title} className="rounded-2xl border border-line bg-surface p-5 shadow-card">
             <h3 className="font-display text-base text-ink">{point.title}</h3>
             <p className="mt-1 text-sm leading-relaxed text-ink-soft">{point.description}</p>
           </div>

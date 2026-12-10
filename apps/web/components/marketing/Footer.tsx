@@ -2,11 +2,11 @@ import Link from "next/link";
 
 export function ClosingCta() {
   return (
-    <section className="border-t border-line bg-surface py-16">
+    <section className="border-t border-line bg-surface py-16 sm:py-20">
       <div className="mx-auto max-w-2xl px-4 text-center sm:px-6">
         <h2 className="font-display text-3xl text-ink">Ready to see your full financial picture?</h2>
         <p className="mt-3 text-sm leading-relaxed text-ink-soft">
-          Sign in with your email — no password, no card required.
+          Sign in with your email — no password, no card. Start with one section and add the rest when you like.
         </p>
         <Link
           href="/login"
@@ -32,7 +32,7 @@ export function Footer() {
               Modules
             </a>
             <a href="#ai" className="hover:text-ink">
-              AI features
+              AI Agent
             </a>
             <Link href="/login" className="hover:text-ink">
               Log in

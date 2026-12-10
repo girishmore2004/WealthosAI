@@ -54,6 +54,16 @@ enum Recurrence {
   YEARLY
 }
 
+// How a scheduled money event (SIP instalment, insurance premium, goal plan, recurring income or
+// expense) is handled when its date arrives. OFF = no schedule. ASK = human in the loop: the app
+// raises an actionable notification and records nothing until the user confirms. AUTO = the app
+// records it on the due date and tells the user afterwards (with undo).
+enum ScheduleMode {
+  OFF
+  ASK
+  AUTO
+}
+
 enum PaymentMethod {
   CASH
   UPI
@@ -212,6 +222,8 @@ model User {
   receivables          Receivable[]          // NEW (money-flow: money given / receivable)
   receivableRepayments ReceivableRepayment[] // NEW (money-flow: money given / receivable)
   accountTransfers     AccountTransfer[]     // NEW (money-flow: internal transfers)
+  insurancePremiumEvents  InsurancePremiumEvent[]
+  insurancePremiumChanges InsurancePremiumChange[]
   suggestionRankingProfile SuggestionRankingProfile?
 
   @@index([householdId])
@@ -390,12 +402,24 @@ model Budget {
 
 model Category {
   id        String        @id @default(cuid())
-  name      String        @unique
+  // Unique among shared categories (ownerUserId NULL) and unique within each user's own
+  // categories, case-insensitively. Enforced by two partial unique indexes created in the
+  // 20261210000000_schedules_action_center migration (Prisma cannot express partial indexes).
+  name      String
   type      CategoryType
   icon      String?
   isSystem  Boolean       @default(true)
+  // NULL = built-in / shared (every row that existed before this change). Set = a personal
+  // category visible only to that user. Deliberately NOT a foreign key: Expense -> Category is
+  // ON DELETE RESTRICT, so a cascading category delete could block account deletion. Rows of a
+  // deleted user are simply never listed again (listing always filters by the caller).
+  ownerUserId String?
+  isArchived  Boolean     @default(false)
   expenses  Expense[]
   budgets   Budget[]        // NEW
+
+  @@index([ownerUserId])
+  @@index([name])
 }
 
 model Income {
@@ -432,6 +456,9 @@ model Income {
   recurrenceEndDate        DateTime?
   nextOccurrenceAt         DateTime?
   generatedFromRecurringId String?
+  // false (default) = existing behaviour: the nightly generator posts each occurrence. true = the
+  // occurrence becomes an "Ask me" notification and is only posted when the user confirms.
+  recurrenceAskFirst       Boolean   @default(false)
   history                  IncomeHistory[] // NEW (audit item #4)
 
   @@index([userId, receivedAt])
@@ -498,6 +525,8 @@ model Expense {
   // changes until a rule is edited. Shape: { categoryId, merchant, amount, paymentMethod,
   // notes, flowType } — see common/recurrence/recurrence-template.util.ts.
   recurrenceTemplate Json?
+  // See Income.recurrenceAskFirst.
+  recurrenceAskFirst Boolean @default(false)
 
   @@unique([userId, sourceType, sourceId, sourceReference], map: "Expense_source_idempotency_key")
   @@index([userId, spentAt])
@@ -619,6 +648,12 @@ model Goal {
   // reserve data which never had a target date. targetDate then holds a placeholder to satisfy
   // NOT NULL and must never be shown or planned against.
   deadlineSet          Boolean   @default(true)
+  // Monthly plan handling (additive, OFF = as before). ASK = monthly "add ₹X?" notification;
+  // AUTO = the runner adds an ALLOCATE entry for the planned amount on contributionDay, never
+  // for months before contributionAutoFrom. Idempotent per goal per month.
+  contributionMode     ScheduleMode @default(OFF)
+  contributionDay      Int?
+  contributionAutoFrom DateTime?
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 
@@ -707,6 +742,11 @@ model Investment {
   // every existing row, so existing schedules keep their meaning.
   sipPausedAt           DateTime?
   sipCancelledAt        DateTime?
+  // Human-in-the-loop vs automatic. ASK = today's behaviour (nothing is recorded until the user
+  // confirms an instalment). AUTO = the nightly runner records due instalments, but only those
+  // due on/after sipAutoFrom, so switching to AUTO never back-fills history.
+  sipMode               ScheduleMode @default(OFF)
+  sipAutoFrom           DateTime?
   sipChanges            InvestmentSipChange[]
   sipInstallments       SipInstallmentEvent[]
 
@@ -762,8 +802,21 @@ model InsurancePolicy {
   notes             String?
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
+  // Premium schedule (additive, OFF by default so every existing policy behaves as before).
+  // A posted premium is still an Expense created through InsurancePremiumService.recordPremium().
+  policyStartDate      DateTime?
+  policyEndDate        DateTime?      // last premium date (premium-paying term)
+  premiumStartDate     DateTime?      // first premium due date; anchors day and month
+  premiumDueDay        Int?           // 1-31, clamped to the month's length
+  premiumMode          ScheduleMode   @default(OFF)
+  premiumTrackFrom     DateTime?      // the schedule never posts a period due before this date
+  premiumCategoryId    String?        // category for posted premiums (default "Insurance Premium")
+  premiumPaymentMethod PaymentMethod?
+  autoRollRenewal      Boolean        @default(false)
 
-  properties Property[]
+  properties     Property[]
+  premiumEvents  InsurancePremiumEvent[]
+  premiumChanges InsurancePremiumChange[]
 
   @@index([userId])
   @@index([nomineeDependentId])
@@ -791,6 +844,14 @@ enum AlertType {
   DEBT_STRESS
   DOCUMENT_EXPIRY
   BUSINESS_OBLIGATION_DUE
+  // Action Center (additive): actionable schedule notifications.
+  SIP_DUE
+  PREMIUM_DUE
+  RECURRING_DUE
+  RECEIVABLE_DUE
+  GOAL_CONTRIBUTION_DUE
+  SCHEDULE_POSTED
+  COACH_NUDGE
 }
 
 enum AlertSeverity {
@@ -865,6 +926,17 @@ model Alert {
   dueDate     DateTime?
   isRead      Boolean        @default(false)
   createdAt   DateTime       @default(now())
+  // Action Center (additive, all nullable): what the notification can DO, which record it is
+  // about and where it links. Soft dismiss / snooze replace the old hard delete, so a refresh
+  // can no longer resurrect a dismissed alert; resolvedAt marks an action the user completed.
+  actionKind    String?
+  actionPayload Json?
+  entityType    String?
+  entityId      String?
+  link          String?
+  snoozedUntil  DateTime?
+  dismissedAt   DateTime?
+  resolvedAt    DateTime?
 
   @@unique([userId, dedupeKey])
   @@index([userId, isRead])
@@ -878,6 +950,10 @@ model UserSettings {
   digestFrequency     DigestFrequency   @default(WEEKLY)
   theme               Theme             @default(LIGHT)
   language            AppLanguage       @default(EN)
+  // Default mode offered when a new schedule is set up, and how many days before a due date
+  // the reminder appears. Existing schedules keep their own mode.
+  defaultScheduleMode ScheduleMode      @default(ASK)
+  reminderDaysBefore  Int               @default(3)
   createdAt           DateTime          @default(now())
   updatedAt           DateTime          @updatedAt
 }
@@ -2378,4 +2454,53 @@ model AgentToolExecution {
   @@index([userId, createdAt])
   @@index([conversationId])
   @@index([runId])
+}
+
+
+// --- Insurance premium schedule ---------------------------------------------------------------
+// One row per policy per premium period: the schedule's memory of what it already did, so a
+// premium deleted in Expenses is never silently re-created and a skipped period stays skipped.
+// The Expense itself is still unique per (user, INSURANCE_PREMIUM, policy, period).
+
+enum PremiumEventStatus {
+  PENDING     // due, waiting for the user (Ask me mode, or a possible duplicate was found)
+  POSTED      // expense created by the schedule or by "Paid"
+  LINKED      // an existing manual expense was attached to this period
+  SKIPPED     // deliberately not paid / waived
+  NOT_TRACKED // before tracking started; nothing is created
+}
+
+model InsurancePremiumEvent {
+  id        String             @id @default(cuid())
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  policy    InsurancePolicy    @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  policyId  String
+  periodKey String
+  dueDate   DateTime
+  status    PremiumEventStatus
+  expenseId String?
+  amount    Decimal?           @db.Decimal(14, 2)
+  notes     String?
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  @@unique([policyId, periodKey])
+  @@index([userId, policyId])
+}
+
+// Amount history: a premium change at renewal applies from effectiveFrom; past periods keep theirs.
+model InsurancePremiumChange {
+  id            String          @id @default(cuid())
+  user          User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId        String
+  policy        InsurancePolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  policyId      String
+  effectiveFrom DateTime
+  amount        Decimal         @db.Decimal(14, 2)
+  frequency     Recurrence
+  reason        String
+  createdAt     DateTime        @default(now())
+
+  @@index([userId, policyId, effectiveFrom])
 }

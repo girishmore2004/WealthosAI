@@ -50,8 +50,86 @@ const pct1 = (d: Prisma.Decimal | null): number | null => (d === null ? null : N
 export class ExpensesService {
   constructor(private prisma: PrismaService) {}
 
-  listCategories() {
-    return this.prisma.client.category.findMany({ orderBy: { name: "asc" } });
+  // Built-in (shared) categories plus — when a user is given — that user's own personal
+  // categories. Without a user (legacy internal callers) only the shared list is returned, so no
+  // personal category can ever leak into another user's view.
+  listCategories(userId?: string) {
+    return this.prisma.client.category.findMany({
+      where: userId
+        ? { OR: [{ ownerUserId: null }, { ownerUserId: userId, isArchived: false }] }
+        : { ownerUserId: null },
+      orderBy: [{ isSystem: "desc" }, { name: "asc" }],
+    });
+  }
+
+  // Every personal category of the user, archived ones included (Manage categories screen),
+  // with how many of the user's expenses use each one.
+  async listOwnCategories(userId: string) {
+    const rows = await this.prisma.client.category.findMany({ where: { ownerUserId: userId }, orderBy: { name: "asc" } });
+    if (rows.length === 0) return [];
+    const counts = await this.prisma.client.expense.groupBy({
+      by: ["categoryId"],
+      where: { userId, categoryId: { in: rows.map((r) => r.id) } },
+      _count: { _all: true },
+    });
+    const used = new Map(counts.map((c) => [c.categoryId, c._count._all]));
+    return rows.map((r) => ({ ...r, expenseCount: used.get(r.id) ?? 0 }));
+  }
+
+  private async ownCategoryOrThrow(userId: string, id: string) {
+    const row = await this.prisma.client.category.findFirst({ where: { id, ownerUserId: userId } });
+    if (!row) throw new NotFoundException("Category not found (only your own categories can be changed)");
+    return row;
+  }
+
+  private async assertNameFree(userId: string, name: string, exceptId?: string) {
+    const clash = await this.prisma.client.category.findFirst({
+      where: {
+        name: { equals: name, mode: "insensitive" },
+        OR: [{ ownerUserId: null }, { ownerUserId: userId }],
+        ...(exceptId ? { NOT: { id: exceptId } } : {}),
+      },
+    });
+    return clash;
+  }
+
+  /** Rename a personal category. Expenses point at the id, so every total stays where it is. */
+  async renameCategory(userId: string, id: string, name: string, type?: "NEED" | "WANT") {
+    await this.ownCategoryOrThrow(userId, id);
+    const clean = name.trim();
+    if (!clean) throw new BadRequestException("Name cannot be empty");
+    const clash = await this.assertNameFree(userId, clean, id);
+    if (clash) throw new BadRequestException(`You already have a category called "${clash.name}".`);
+    return this.prisma.client.category.update({ where: { id }, data: { name: clean, ...(type ? { type } : {}) } });
+  }
+
+  /** Hide (archive) or show a personal category. Its expenses and history are untouched. */
+  async setCategoryArchived(userId: string, id: string, archived: boolean) {
+    await this.ownCategoryOrThrow(userId, id);
+    return this.prisma.client.category.update({ where: { id }, data: { isArchived: archived } });
+  }
+
+  /** Move every one of the user's expenses from a personal category into another, then hide it. */
+  async mergeCategory(userId: string, fromId: string, intoId: string) {
+    if (fromId === intoId) throw new BadRequestException("Choose a different category to merge into");
+    await this.ownCategoryOrThrow(userId, fromId);
+    await this.assertNotSavingsCategory(intoId, userId);
+    return this.prisma.client.$transaction(async (tx) => {
+      const moved = await tx.expense.updateMany({ where: { userId, categoryId: fromId }, data: { categoryId: intoId } });
+      await tx.budget.deleteMany({ where: { userId, categoryId: fromId } });
+      await tx.category.update({ where: { id: fromId }, data: { isArchived: true } });
+      return { moved: moved.count };
+    });
+  }
+
+  /** Delete a personal category — only when nothing (expense or budget) uses it. */
+  async deleteCategory(userId: string, id: string) {
+    await this.ownCategoryOrThrow(userId, id);
+    const used = await this.prisma.client.expense.count({ where: { categoryId: id } });
+    if (used > 0) throw new BadRequestException("This category has expenses. Hide it or merge it into another category instead.");
+    await this.prisma.client.budget.deleteMany({ where: { userId, categoryId: id } });
+    await this.prisma.client.category.delete({ where: { id } });
+    return { deleted: true };
   }
 
   // Category.name is globally unique (@unique in the schema — categories are a shared,
@@ -68,9 +146,36 @@ export class ExpensesService {
   //     as distinct rows, silently fragmenting categoryBreakdown() results across two
   //     categories that are the same thing to a user. Creation is now checked
   //     case-insensitively first.
-  async createCategory(dto: CreateCategoryDto) {
+  //
+  // PERSONAL CATEGORIES (Expenses → "Other → add your own"): when a userId is passed the new
+  // category belongs to that user only (ownerUserId) and is never listed for anyone else. A name
+  // that already exists among the shared categories or the user's own (any letter case) returns
+  // that existing row instead of creating a near-duplicate. Personal categories can only be
+  // NEED or WANT: a SAVINGS category could never hold an expense anyway.
+  // Without a userId (internal callers, tests) the original shared behaviour is unchanged.
+  async createCategory(dto: CreateCategoryDto, userId?: string) {
+    if (userId) {
+      if (dto.type === "SAVINGS") throw new BadRequestException("A personal category can be Need or Want.");
+      const existingForUser = await this.assertNameFree(userId, dto.name);
+      if (existingForUser) {
+        if (existingForUser.isArchived) {
+          return this.prisma.client.category.update({ where: { id: existingForUser.id }, data: { isArchived: false } });
+        }
+        return existingForUser;
+      }
+      try {
+        return await this.prisma.client.category.create({ data: { ...dto, isSystem: false, ownerUserId: userId } });
+      } catch (err) {
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+          const winner = await this.assertNameFree(userId, dto.name);
+          if (winner) return winner;
+        }
+        throw err;
+      }
+    }
+
     const existing = await this.prisma.client.category.findFirst({
-      where: { name: { equals: dto.name, mode: "insensitive" } },
+      where: { name: { equals: dto.name, mode: "insensitive" }, ownerUserId: null },
     });
     if (existing) return existing;
 
@@ -83,7 +188,7 @@ export class ExpensesService {
       // opaque 500, same end state as the pre-check path above.
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
         const winner = await this.prisma.client.category.findFirst({
-          where: { name: { equals: dto.name, mode: "insensitive" } },
+          where: { name: { equals: dto.name, mode: "insensitive" }, ownerUserId: null },
         });
         if (winner) return winner;
       }
@@ -162,12 +267,14 @@ export class ExpensesService {
   // Shared by create() AND update(): previously only create() enforced this, so a row
   // created in a normal category could be PATCHed into a SAVINGS category and silently
   // bypass the rule (and then be excluded from expense totals as "legacy savings").
-  async assertNotSavingsCategory(categoryId: string) {
+  // `userId` (optional) also enforces that a personal category belongs to the caller: another
+  // user's personal category is reported exactly like a missing one.
+  async assertNotSavingsCategory(categoryId: string, userId?: string) {
     const category = await this.prisma.client.category.findUnique({
       where: { id: categoryId },
-      select: { type: true, name: true },
+      select: { type: true, name: true, ownerUserId: true },
     });
-    if (!category) {
+    if (!category || (userId && category.ownerUserId && category.ownerUserId !== userId)) {
       throw new BadRequestException("Category not found");
     }
     if (category.type === "SAVINGS") {
@@ -187,7 +294,7 @@ export class ExpensesService {
     dto: CreateExpenseDto,
     recurrence?: { cadence: Exclude<Recurrence, "ONE_TIME">; endDate?: string },
   ) {
-    await this.assertNotSavingsCategory(dto.categoryId);
+    await this.assertNotSavingsCategory(dto.categoryId, userId);
 
     const spentAt = new Date(dto.spentAt);
     if (recurrence?.endDate && new Date(recurrence.endDate).getTime() < spentAt.getTime()) {
@@ -345,7 +452,7 @@ export class ExpensesService {
     // Only re-validated when the caller is actually changing the category, so ordinary
     // edits (merchant, notes, amount) cost no extra query.
     if (dto.categoryId !== undefined) {
-      await this.assertNotSavingsCategory(dto.categoryId);
+      await this.assertNotSavingsCategory(dto.categoryId, userId);
     }
 
     const result = await this.prisma.client.expense.updateMany({

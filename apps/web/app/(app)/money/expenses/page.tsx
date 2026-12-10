@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { InlineEditForm, EditField } from "@/components/ui/InlineEditForm";
 import { QuickExpenseDialog } from "@/components/expenses/QuickExpenseDialog";
+import { ManageCategoriesDialog } from "@/components/expenses/ManageCategoriesDialog";
 import { ExpenseSummaryCards } from "@/components/expenses/ExpenseSummaryCards";
 import { ExpenseFilters } from "@/components/expenses/ExpenseFilters";
 import { SpendingTrendChart } from "@/components/expenses/SpendingTrendChart";
@@ -40,6 +41,7 @@ export default function ExpensesPage() {
   const version = useFinancialVersion();
 
   const [categories, setCategories] = useState<CategoryDTO[]>([]);
+  const [manageOpen, setManageOpen] = useState(false);
   const [filters, setFilters] = useState<ExpenseFilterState>(DEFAULT_FILTERS);
   const [page, setPage] = useState(1);
 
@@ -211,14 +213,22 @@ export default function ExpensesPage() {
           <h1 className="font-display text-2xl text-ink sm:text-3xl">Expenses</h1>
           <p className="text-sm text-ink-soft">What you actually spent — kept separate from what you invested, saved or lent.</p>
         </div>
-        {/* A floating button on phones (always within thumb reach), a normal header button from `sm` up. */}
-        <Button
-          onClick={() => setQuickOpen(true)}
-          className="fixed bottom-5 right-5 z-40 rounded-full px-5 py-3 shadow-popover sm:static sm:rounded-md sm:px-4 sm:py-2.5 sm:shadow-card"
-        >
-          + Quick expense
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" onClick={() => setManageOpen(true)} className="hidden sm:inline-flex">
+            Categories
+          </Button>
+          {/* A floating button on phones (above the bottom tab bar), a normal header button from `sm` up. */}
+          <Button
+            onClick={() => setQuickOpen(true)}
+            className="fixed bottom-24 right-4 z-40 rounded-full px-5 py-3 shadow-popover sm:static sm:rounded-md sm:px-4 sm:py-2.5 sm:shadow-card"
+          >
+            + Quick expense
+          </Button>
+        </div>
       </div>
+      <button type="button" onClick={() => setManageOpen(true)} className="-mt-6 text-xs font-medium text-marigold-600 hover:underline sm:hidden">
+        Manage your categories
+      </button>
 
       {notice && (
         <p role="status" className="rounded-md border border-line bg-surface-muted px-3 py-2 text-sm text-ink">
@@ -515,6 +525,12 @@ export default function ExpensesPage() {
       <MakeRecurringDialog expense={makeRecurring} onClose={() => setMakeRecurring(null)} onSaved={(m) => { setNotice(m); }} />
       <RecurrenceRuleDialog expense={ruleFor} onClose={() => setRuleFor(null)} onSaved={(m) => { setNotice(m); }} />
       <QuickExpenseDialog open={quickOpen} onClose={() => setQuickOpen(false)} categories={categories} />
+      <ManageCategoriesDialog
+        open={manageOpen}
+        onClose={() => setManageOpen(false)}
+        allCategories={categories}
+        onChanged={() => api.expenses.categories().then(setCategories).catch(() => undefined)}
+      />
       <CategoryDrillDown categoryId={drill?.id ?? null} categoryName={drill?.name ?? ""} today={today} onClose={() => setDrill(null)} />
     </div>
   );

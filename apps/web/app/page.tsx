@@ -30,7 +30,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { MarketingNav } from "@/components/marketing/MarketingNav";
 import { Hero } from "@/components/marketing/Hero";
-import { ModulesSection } from "@/components/marketing/FeatureSections";
+import { AutoOrAskSection, ModulesSection } from "@/components/marketing/FeatureSections";
 import { HowItWorks } from "@/components/marketing/HowItWorks";
 import { AISection } from "@/components/marketing/AISection";
 import { TrustSection } from "@/components/marketing/TrustSection";
@@ -60,8 +60,9 @@ export default function HomePage() {
       <main>
         <Hero />
         <ModulesSection />
-        <HowItWorks />
+        <AutoOrAskSection />
         <AISection />
+        <HowItWorks />
         <TrustSection />
         <ClosingCta />
       </main>

@@ -19,7 +19,8 @@
     "lint": "npm run lint --workspaces --if-present",
     "audit": "bash scripts/audit.sh",
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
-    "db:seed:demo": "npm run seed:demo --workspace=packages/db --"
+    "db:seed:demo": "npm run seed:demo --workspace=packages/db --",
+    "db:snapshot": "npm run snapshot --workspace=packages/db --"
   },
   "devDependencies": {
     "prettier": "^3.3.3",

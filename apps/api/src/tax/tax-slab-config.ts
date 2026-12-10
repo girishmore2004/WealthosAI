@@ -82,6 +82,17 @@ export const TAX_CONFIG_BY_YEAR: Record<string, TaxYearConfig> = {
   },
 };
 
+// FY 2026-27 (AY 2027-28): Union Budget 2026 (1 Feb 2026) kept the slab structure of BOTH regimes
+// unchanged for FY 2026-27, and the standard deductions (₹75,000 new / ₹50,000 old), the new-regime
+// rebate up to ₹12 lakh taxable income and the 4% cess carry over. The Income-tax Act, 2025 replaced
+// the 1961 Act from 1 April 2026 (renumbered sections, same personal rates). So this entry is the
+// FY 2025-26 values, now marked as the configured year instead of an "estimated" fallback.
+// Sources: Business Today, 1 Feb 2026 and 1 Apr 2026 ("slabs unchanged for FY 2026-27").
+TAX_CONFIG_BY_YEAR["2026-27"] = {
+  ...TAX_CONFIG_BY_YEAR["2025-26"],
+  financialYear: "2026-27",
+};
+
 export interface ResolvedTaxYearConfig {
   config: TaxYearConfig;
   isEstimatedFromPriorYear: boolean;

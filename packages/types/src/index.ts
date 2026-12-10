@@ -136,6 +136,13 @@ export interface CategoryDTO {
   type: CategoryType;
   icon: string | null;
   isSystem: boolean;
+  // Personal categories ("Other → add your own"): set to the owner's id; null for built-in ones.
+  ownerUserId?: string | null;
+  isArchived?: boolean;
+}
+
+export interface OwnCategoryDTO extends CategoryDTO {
+  expenseCount: number;
 }
 
 export interface ExpenseDTO {
@@ -470,6 +477,12 @@ export interface InsurancePolicyDTO {
   // any policy naming a non-household nominee.
   nomineeDependentId: string | null;
   notes: string | null;
+  // Premium schedule (optional on older API responses)
+  policyStartDate?: string | null;
+  policyEndDate?: string | null;
+  premiumStartDate?: string | null;
+  premiumDueDay?: number | null;
+  premiumMode?: ScheduleMode;
 }
 
 export interface CoverageGapDTO {
@@ -547,7 +560,21 @@ export type AlertType =
   | "SUBSCRIPTION_RENEWAL"
   | "DEBT_STRESS"
   | "DOCUMENT_EXPIRY"
-  | "BUSINESS_OBLIGATION_DUE";
+  | "BUSINESS_OBLIGATION_DUE"
+  | "SIP_DUE"
+  | "PREMIUM_DUE"
+  | "RECURRING_DUE"
+  | "RECEIVABLE_DUE"
+  | "GOAL_CONTRIBUTION_DUE"
+  | "SCHEDULE_POSTED"
+  | "COACH_NUDGE";
+
+// How a scheduled money event is handled when it falls due: OFF = no schedule; ASK = notify me and
+// wait for my confirmation (human in the loop); AUTO = record it on the due date and tell me.
+export type ScheduleMode = "OFF" | "ASK" | "AUTO";
+
+export type AlertActionKind = "SIP_INSTALMENT" | "PREMIUM" | "RECURRING" | "RECEIVABLE" | "GOAL_PLAN" | "EMI" | "UNDO_PREMIUM" | "UNDO_SIP" | "UNDO_GOAL" | "COACH_NUDGE" | "REMINDER";
+export type AlertActionVerb = "PAID" | "PAID_AMOUNT" | "SKIP" | "FAILED" | "LINK" | "CONFIRM" | "RECEIVED" | "UNDO" | "OK";
 
 export type AlertSeverity = "INFO" | "WARNING" | "CRITICAL";
 export type DigestFrequency = "DAILY" | "WEEKLY" | "OFF";
@@ -672,6 +699,12 @@ export interface AlertDTO {
   dueDate: string | null;
   isRead: boolean;
   createdAt: string;
+  // Action Center (optional on older rows)
+  actionKind?: AlertActionKind | null;
+  actionPayload?: Record<string, unknown> | null;
+  entityType?: string | null;
+  entityId?: string | null;
+  link?: string | null;
 }
 
 export interface UserSettingsDTO {
@@ -679,6 +712,73 @@ export interface UserSettingsDTO {
   digestFrequency: DigestFrequency;
   theme: Theme;
   language: AppLanguage;
+  defaultScheduleMode?: ScheduleMode;
+  reminderDaysBefore?: number;
+}
+
+export interface ScheduleItemDTO {
+  id: string;
+  name: string;
+  amount: string | null;
+  frequency: string | null;
+  mode: ScheduleMode;
+  configured?: boolean;
+  active?: boolean;
+  type?: string;
+  day?: number | null;
+}
+
+export interface UpcomingItemDTO {
+  kind: "PREMIUM" | "SIP" | "INCOME" | "EXPENSE" | "RECEIVABLE" | "GOAL";
+  id: string;
+  name: string;
+  date: string;
+  amount: string | null;
+  mode: ScheduleMode | string;
+  link: string;
+}
+
+export interface SchedulesOverviewDTO {
+  schedules: {
+    premiums: ScheduleItemDTO[];
+    sips: ScheduleItemDTO[];
+    recurringIncome: ScheduleItemDTO[];
+    recurringExpenses: ScheduleItemDTO[];
+    goals: ScheduleItemDTO[];
+  };
+  upcoming: UpcomingItemDTO[];
+}
+
+export type PremiumPeriodState = "POSTED" | "LINKED" | "SKIPPED" | "NOT_TRACKED" | "PENDING" | "DUE" | "UPCOMING" | "BEFORE_TRACKING";
+
+export interface PremiumScheduleDTO {
+  policyId: string;
+  mode: ScheduleMode;
+  frequency: Recurrence;
+  schedulable: boolean;
+  amount: string;
+  policyStartDate: string | null;
+  policyEndDate: string | null;
+  premiumStartDate: string | null;
+  premiumDueDay: number | null;
+  trackFrom: string | null;
+  categoryId: string | null;
+  paymentMethod: PaymentMethod | null;
+  autoRollRenewal: boolean;
+  nextDueDate: string | null;
+  nextAmount: string | null;
+  paidThisYear: string;
+  recurringConflicts: Array<{ expenseId: string; merchant: string | null; amount: string; recurrence: Recurrence | null; categoryName: string | null }>;
+}
+
+export interface PremiumPeriodDTO {
+  periodKey: string;
+  dueDate: string;
+  amount: string;
+  state: PremiumPeriodState;
+  expense: { id: string; amount: string; spentAt: string; categoryName: string | null } | null;
+  candidates: Array<{ id: string; amount: string; spentAt: string; merchant: string | null; categoryName: string | null }>;
+  notes: string | null;
 }
 
 // --- Phase 4: Property, Business Tracker, Document Vault, Reports ----------------
@@ -2580,6 +2680,7 @@ export interface PortfolioHoldingDTO {
   returnRatio: string | null;
   xirr: string | null;
   sipStatus: SipStatus;
+  sipMode?: ScheduleMode;
   plannedMonthly: string | null;
   contributedThisMonth: string;
   contributedThisYear: string;
