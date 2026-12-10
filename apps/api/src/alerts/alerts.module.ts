@@ -8,9 +8,10 @@ import { ExpensesModule } from "../expenses/expenses.module";
 import { BusinessModule } from "../business/business.module";
 import { DocumentsModule } from "../documents/documents.module";
 import { IncomeModule } from "../income/income.module";
+import { SchedulesModule } from "../schedules/schedules.module";
 
 @Module({
-  imports: [LoansModule, InsuranceModule, GoalsModule, ExpensesModule, BusinessModule, DocumentsModule, IncomeModule],
+  imports: [LoansModule, InsuranceModule, GoalsModule, ExpensesModule, BusinessModule, DocumentsModule, IncomeModule, SchedulesModule],
   controllers: [AlertsController],
   providers: [AlertsService],
   exports: [AlertsService],

@@ -80,7 +80,36 @@ export function QuickExpenseDialog({
   const id = (name: string) => `${uid}-${name}`;
 
   // Savings-type categories can't hold an expense (the API refuses them), so don't offer them.
-  const usable = useMemo(() => categories.filter((c) => c.type !== "SAVINGS"), [categories]);
+  // Personal categories created from this dialog ("Other → add your own") are added locally right
+  // away; the server keeps them, so they are in the list next time too.
+  const [created, setCreated] = useState<CategoryDTO[]>([]);
+  const usable = useMemo(() => {
+    const all = [...categories, ...created.filter((c) => !categories.some((x) => x.id === c.id))];
+    return all.filter((c) => c.type !== "SAVINGS");
+  }, [categories, created]);
+  const builtIn = usable.filter((c) => !c.ownerUserId);
+  const mine = usable.filter((c) => !!c.ownerUserId);
+  const [adding, setAdding] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newType, setNewType] = useState<"NEED" | "WANT">("WANT");
+  const [addError, setAddError] = useState<string | null>(null);
+  const addCategory = async () => {
+    const name = newName.trim();
+    if (!name) {
+      setAddError("Give the category a name.");
+      return;
+    }
+    setAddError(null);
+    try {
+      const cat = await api.expenses.createCategory({ name, type: newType });
+      setCreated((prev) => (prev.some((c) => c.id === cat.id) ? prev : [...prev, cat]));
+      setCategoryId(cat.id);
+      setAdding(false);
+      setNewName("");
+    } catch (err) {
+      setAddError(err instanceof ApiError ? err.message : "Could not add the category.");
+    }
+  };
 
   const [kind, setKind] = useState<QuickKind>("EXPENSE");
   const [amount, setAmount] = useState("");
@@ -265,13 +294,82 @@ export function QuickExpenseDialog({
 
             {isExpenseKind && (
               <Field id={id("category")} label="Category">
-                <select id={id("category")} value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={selectClass} required>
-                  {usable.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
+                <select
+                  id={id("category")}
+                  value={adding ? "__new__" : categoryId}
+                  onChange={(e) => {
+                    if (e.target.value === "__new__") setAdding(true);
+                    else {
+                      setAdding(false);
+                      setCategoryId(e.target.value);
+                    }
+                  }}
+                  className={selectClass}
+                  required
+                >
+                  {mine.length > 0 ? (
+                    <>
+                      <optgroup label="Categories">
+                        {builtIn.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Your categories">
+                        {mine.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    </>
+                  ) : (
+                    builtIn.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))
+                  )}
+                  <option value="__new__">Other — add your own…</option>
                 </select>
+                {adding && (
+                  <div className="mt-2 space-y-2 rounded-md border border-line bg-surface-muted/60 p-2.5">
+                    <input
+                      aria-label="New category name"
+                      autoFocus
+                      value={newName}
+                      maxLength={60}
+                      onChange={(e) => setNewName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void addCategory();
+                        }
+                      }}
+                      placeholder="e.g. Gym, Pet care, Kids' classes"
+                      className="input py-1.5 text-sm"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="segmented" role="group" aria-label="Category type">
+                        <button type="button" aria-pressed={newType === "NEED"} onClick={() => setNewType("NEED")}>
+                          Need
+                        </button>
+                        <button type="button" aria-pressed={newType === "WANT"} onClick={() => setNewType("WANT")}>
+                          Want
+                        </button>
+                      </div>
+                      <button type="button" onClick={() => void addCategory()} className="rounded-md bg-marigold-500 px-3 py-1.5 text-xs font-medium text-onaccent hover:bg-marigold-600">
+                        Add category
+                      </button>
+                      <button type="button" onClick={() => setAdding(false)} className="text-xs text-ink-faint hover:text-ink">
+                        Cancel
+                      </button>
+                    </div>
+                    {addError && <p className="text-xs text-loss">{addError}</p>}
+                    <p className="text-[11px] text-ink-faint">Only you see your categories. They stay in this list for next time.</p>
+                  </div>
+                )}
               </Field>
             )}
 

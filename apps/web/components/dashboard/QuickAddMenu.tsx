@@ -12,6 +12,7 @@ const LINKS: Array<{ href: string; label: string }> = [
   { href: "/money/goals?goal=emergency", label: "Add to emergency fund" },
   { href: "/money/goals", label: "Add to a goal" },
   { href: "/money/receivables", label: "Lend money (receivable)" },
+  { href: "/ai-agent", label: "Import a bank statement" },
 ];
 
 // The "+" quick action: one place to start any money entry. Expense opens the quick-expense dialog

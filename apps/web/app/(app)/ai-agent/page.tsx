@@ -27,6 +27,7 @@ import type {
 
 import { formatINR } from "@/lib/format";
 import { AgentMarkdown } from "@/components/ai/agent-markdown";
+import { AgentMemoryPanel } from "@/components/ai/AgentMemoryPanel";
 type ConversationSummary = {
   id: string;
   title: string;
@@ -658,9 +659,12 @@ export default function AiAgentPage() {
               <Capability label="Spending and ML insights" />
               <Capability label="Statement processing status" />
               <Capability label="Tasks and approved actions" />
+              <Capability label="Record expenses, SIPs, premiums and money returned (with your approval)" />
               <Capability label="Personalized memory" />
             </ul>
           </div>
+
+          <AgentMemoryPanel />
 
           <div className="panel p-4">
             <h2 className="text-sm font-semibold text-ink">

@@ -38,7 +38,7 @@ export interface IntentResult {
   /** Why this intent was chosen — kept for observability, never shown as a claim about the user's data. */
   reasons: string[];
   /** Tool the user is asking to run, for action_request. */
-  actionTool?: "create_goal" | "update_goal" | "create_plan" | "create_task";
+  actionTool?: "create_goal" | "update_goal" | "create_plan" | "create_task" | "add_expense" | "record_sip_payment" | "record_premium_payment" | "record_money_returned";
   source: "rules" | "model" | "default";
 }
 

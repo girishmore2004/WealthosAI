@@ -13,12 +13,18 @@ const UNSUPPORTED: { id: string; pattern: RegExp }[] = [
 
 const MEMORY_RECALL = /\b(what did (?:we|i|you) (?:decide|discuss|agree|say|conclude|talk about)|what (?:was|were) (?:the|my) (?:decision|plan|recommendation)s?|remind me|last time|previous(?:ly)?|earlier (?:you|we|i)|did i (?:tell|say|mention)|what do you (?:remember|know) about me|what have i told you|my (?:saved )?preferences)\b/i;
 
-const IMPERATIVE_ACTION = /^\s*(?:please\s+|can you\s+|could you\s+)?(create|add|save|set up|setup|make|update|change|modify|edit|record|remind me to|set)\b/i;
+const IMPERATIVE_ACTION = /^\s*(?:please\s+|can you\s+|could you\s+)?(create|add|save|set up|setup|make|update|change|modify|edit|record|remind me to|set|mark|log)\b/i;
 const ACTION_NOUN: { tool: NonNullable<IntentResult["actionTool"]>; pattern: RegExp }[] = [
+  // Day-to-day money records (approval card first): checked before the goal / task / plan nouns.
+  { tool: "record_sip_payment", pattern: /\b(sip|instal?ments?)\b[^.?!]{0,40}\b(paid|done|deducted|debited)\b|\b(paid|mark|record)\b[^.?!]{0,40}\b(sip|instal?ment)\b/i },
+  { tool: "record_premium_payment", pattern: /\bpremium\b[^.?!]{0,40}\b(paid|done|deducted|debited)\b|\b(paid|mark|record)\b[^.?!]{0,40}\bpremium\b/i },
+  { tool: "record_money_returned", pattern: /\b(returned|paid back|gave back|repaid)\b/i },
   { tool: "update_goal", pattern: /\b(update|change|modify|edit|adjust|extend)\b[^.?!]{0,40}\bgoal\b/i },
   { tool: "create_goal", pattern: /\b(goal)\b/i },
   { tool: "create_task", pattern: /\b(task|reminder|to-?do|remind me)\b/i },
   { tool: "create_plan", pattern: /\b(plan)\b/i },
+  // Last: "add a goal for my spending" stays a goal; "add ₹450 expense" becomes an expense.
+  { tool: "add_expense", pattern: /\b(expense|spent|spend)\b/i },
 ];
 
 const PLAN_REQUEST = /\b(plan|roadmap|strategy|steps? to|how (?:do|can|should) i (?:pay off|save|retire|build|reach|get out of)|help me (?:save|retire|pay|reach|build|plan))\b/i;

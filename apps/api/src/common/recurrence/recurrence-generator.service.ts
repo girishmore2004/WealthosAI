@@ -135,11 +135,14 @@ export class RecurrenceGeneratorService {
 
     const summaries: RecurrenceGenerationSummary[] = [];
 
-    for (const template of incomeTemplates) {
+    // "Ask me" templates are NOT auto-posted: each occurrence waits for the user's confirmation
+    // (pendingAskOccurrences / confirmAskOccurrence / skipAskOccurrence below). Filtered here
+    // rather than in the query so templates without the flag behave exactly as before.
+    for (const template of incomeTemplates.filter((t) => !t.recurrenceAskFirst)) {
       const generated = await this.generateIncomeOccurrences(userId, template);
       summaries.push({ sourceType: "INCOME", sourceId: template.id, generated });
     }
-    for (const template of expenseTemplates) {
+    for (const template of expenseTemplates.filter((t) => !t.recurrenceAskFirst)) {
       const generated = await this.generateExpenseOccurrences(userId, template);
       summaries.push({ sourceType: "EXPENSE", sourceId: template.id, generated });
     }
@@ -186,6 +189,88 @@ export class RecurrenceGeneratorService {
     }
 
     return { usersProcessed: userIds.length, totalGenerated };
+  }
+
+  // --- "Ask me" mode (human in the loop) --------------------------------------------------------
+  //
+  // An ask-first template keeps nextOccurrenceAt = "last handled occurrence", exactly like the
+  // automatic path. Its due occurrences are offered to the user OLDEST FIRST; confirming posts that
+  // one occurrence through the same idempotent tryGenerate*Row() the automatic path uses (so the
+  // row, the RecurringEventLog entry and every total are identical to an auto-posted one), and
+  // skipping just moves the cursor past it without creating anything.
+
+  async setAskFirst(userId: string, sourceType: SourceType, templateId: string, askFirst: boolean) {
+    if (sourceType === "INCOME") {
+      const res = await this.prisma.client.income.updateMany({ where: { id: templateId, userId, recurrenceActive: true }, data: { recurrenceAskFirst: askFirst } });
+      if (res.count === 0) throw new NotFoundException("Active recurring income not found");
+    } else {
+      const res = await this.prisma.client.expense.updateMany({ where: { id: templateId, userId, recurrenceActive: true }, data: { recurrenceAskFirst: askFirst } });
+      if (res.count === 0) throw new NotFoundException("Active recurring expense not found");
+    }
+    return { sourceType, templateId, askFirst };
+  }
+
+  /** The oldest due, not-yet-handled occurrence of every ask-first template of the user. */
+  async pendingAskOccurrences(userId: string, now: Date = new Date()) {
+    const [incomes, expenses] = await Promise.all([
+      this.prisma.client.income.findMany({ where: { userId, recurrenceActive: true, recurrenceAskFirst: true } }),
+      this.prisma.client.expense.findMany({ where: { userId, recurrenceActive: true, recurrenceAskFirst: true }, include: { category: { select: { name: true } } } }),
+    ]);
+    const out: Array<{ sourceType: SourceType; templateId: string; label: string; amount: string; occurrenceDate: Date; waiting: number }> = [];
+    for (const t of incomes) {
+      if (t.recurrence === "ONE_TIME") continue;
+      const due = computeMissedOccurrences(t.nextOccurrenceAt ?? t.receivedAt, t.recurrence, now, { endDate: t.recurrenceEndDate });
+      if (due.length > 0) out.push({ sourceType: "INCOME", templateId: t.id, label: t.label, amount: t.amount.toString(), occurrenceDate: due[0], waiting: due.length });
+    }
+    for (const t of expenses) {
+      if (!t.recurrence || t.recurrence === "ONE_TIME") continue;
+      const due = computeMissedOccurrences(t.nextOccurrenceAt ?? t.spentAt, t.recurrence, now, { endDate: t.recurrenceEndDate });
+      const rule = resolveExpenseRule(t);
+      if (due.length > 0) out.push({ sourceType: "EXPENSE", templateId: t.id, label: rule.merchant ?? t.category?.name ?? "Recurring expense", amount: new Prisma.Decimal(rule.amount as Prisma.Decimal.Value).toString(), occurrenceDate: due[0], waiting: due.length });
+    }
+    return out;
+  }
+
+  private async oldestAskOccurrence(userId: string, sourceType: SourceType, templateId: string, occurrenceIso: string, now: Date) {
+    const template =
+      sourceType === "INCOME"
+        ? await this.prisma.client.income.findFirst({ where: { id: templateId, userId, recurrenceActive: true } })
+        : await this.prisma.client.expense.findFirst({ where: { id: templateId, userId, recurrenceActive: true } });
+    if (!template) throw new NotFoundException("Active recurring entry not found");
+    const recurrence = template.recurrence as Recurrence | null;
+    if (!recurrence || recurrence === "ONE_TIME") throw new BadRequestException("This entry does not repeat");
+    const anchor = template.nextOccurrenceAt ?? ("receivedAt" in template ? template.receivedAt : template.spentAt);
+    const due = computeMissedOccurrences(anchor, recurrence, now, { endDate: template.recurrenceEndDate });
+    if (due.length === 0) throw new BadRequestException("Nothing is due for this entry right now");
+    if (due[0].toISOString().slice(0, 10) !== occurrenceIso.slice(0, 10)) {
+      throw new BadRequestException(`Please handle the oldest occurrence first (${due[0].toISOString().slice(0, 10)}).`);
+    }
+    return { template, occurrence: due[0] };
+  }
+
+  /** Post the oldest due occurrence (optionally with a different amount for this one only). */
+  async confirmAskOccurrence(userId: string, sourceType: SourceType, templateId: string, occurrenceIso: string, amount?: number, now: Date = new Date()) {
+    const { template, occurrence } = await this.oldestAskOccurrence(userId, sourceType, templateId, occurrenceIso, now);
+    const created =
+      sourceType === "INCOME"
+        ? await this.tryGenerateIncomeRow(userId, template as Income, occurrence)
+        : await this.tryGenerateExpenseRow(userId, template as Expense, occurrence);
+    const log = await this.prisma.client.recurringEventLog.findFirst({ where: { sourceType, sourceId: templateId, occurrenceDate: occurrence } });
+    if (created && log && amount !== undefined) {
+      if (sourceType === "INCOME") await this.prisma.client.income.updateMany({ where: { id: log.generatedRecordId, userId }, data: { amount } });
+      else await this.prisma.client.expense.updateMany({ where: { id: log.generatedRecordId, userId }, data: { amount } });
+    }
+    if (sourceType === "INCOME") await this.prisma.client.income.update({ where: { id: templateId }, data: { nextOccurrenceAt: occurrence } });
+    else await this.prisma.client.expense.update({ where: { id: templateId }, data: { nextOccurrenceAt: occurrence } });
+    return { created, recordId: log?.generatedRecordId ?? null, occurrenceDate: occurrence.toISOString() };
+  }
+
+  /** Skip the oldest due occurrence: nothing is created, the cursor moves past it. */
+  async skipAskOccurrence(userId: string, sourceType: SourceType, templateId: string, occurrenceIso: string, now: Date = new Date()) {
+    const { occurrence } = await this.oldestAskOccurrence(userId, sourceType, templateId, occurrenceIso, now);
+    if (sourceType === "INCOME") await this.prisma.client.income.update({ where: { id: templateId }, data: { nextOccurrenceAt: occurrence } });
+    else await this.prisma.client.expense.update({ where: { id: templateId }, data: { nextOccurrenceAt: occurrence } });
+    return { skipped: true, occurrenceDate: occurrence.toISOString() };
   }
 
   private async generateIncomeOccurrences(userId: string, template: Income): Promise<number> {

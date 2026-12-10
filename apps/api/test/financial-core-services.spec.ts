@@ -112,7 +112,7 @@ describe("InsurancePremiumService idempotency (₹8,500 premium)", () => {
     const db = {
       insurancePolicy: { findFirst: jest.fn().mockResolvedValue(policy) },
       expense: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: "x1" }) },
-      category: { findUnique: jest.fn().mockResolvedValue({ id: "cat" }), create: jest.fn() },
+      category: { findUnique: jest.fn().mockResolvedValue({ id: "cat" }), findFirst: jest.fn().mockResolvedValue({ id: "cat" }), create: jest.fn() },
     };
     return { db, svc: new InsurancePremiumService({ client: db } as never) };
   };

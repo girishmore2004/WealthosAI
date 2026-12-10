@@ -209,6 +209,24 @@ building either app standalone (see [Local development setup](#local-development
   see per-member detail, members see aggregate rollups only).
 - **Documents** — a document vault with pluggable storage and OCR adapters.
 
+### Schedules: Auto or Ask me (human in the loop)
+Every repeating money event has its own switch — **Auto** (recorded on the due date, with an
+"looks right?" notice and Undo) or **Ask me** (an actionable notification; nothing is recorded until
+you confirm):
+
+- **SIP instalments** — Auto records from the day you switch (never back-fills earlier months).
+- **Insurance premiums** (Protect) — per-policy schedule with insurance start date, first due date,
+  due day, last premium date and amount history. Premiums land in Expenses as ordinary expenses.
+  Existing manual premium expenses are *linked* (labels only), never copied.
+- **Recurring income and expenses** — Auto (the existing behaviour, still the default) or Ask me.
+- **Goal / emergency-fund monthly plans** — set aside the planned amount automatically or on confirm.
+- **Receivables** — reminders on the expected return date with "Received" buttons.
+
+All of them appear in the **Action Center** (the bell, a top banner, and the "To do" tab on phones),
+where one tap runs the same service method the section's own page uses. Manage everything in
+*Settings → Schedules*. Expenses also support **personal categories** ("Other — add your own"),
+visible only to their owner.
+
 ### Planning & analytics
 - **Dashboard** — net worth (cash + investments + property − debt), cashflow, a
   rules-based financial health score, and deterministic insights.
@@ -322,14 +340,10 @@ NEXT_PUBLIC_API_URL=http://localhost:4000
 
 ### Notes
 
-- **OTP delivery is mocked by default** (`OTP_ADAPTER=mock`) — login codes are logged
-  to the API terminal instead of sent by email, so no email provider is required for
-  local development. Watch the `dev:api` terminal for a line like:
-  ```
-  [DEV ONLY] OTP for demo@wealthos.ai: 482913
-  ```
-  Set `OTP_ADAPTER=resend` with a `RESEND_API_KEY` and a verified `OTP_FROM_EMAIL` to
-  send real emails.
+- **OTP delivery is mocked by default** (`OTP_ADAPTER=mock`) — the mock adapter does **not**
+  deliver or log codes (anything in the console can end up in hosted logs). For local use, sign in
+  with an address listed in `DEMO_LOGIN_EMAILS` (default `demo@wealthos.ai`), or set
+  `OTP_ADAPTER=resend` / `brevo` with an API key and a verified sender to email real codes.
 - **Demo login**: `demo@wealthos.ai` (household owner). A second seeded member,
   `demo-member@wealthos.ai`, demonstrates the owner-vs-member household view.
 - **AI features require `GROQ_API_KEY`** (a free key from

@@ -1,4 +1,5 @@
-import { Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
+import { AlertActionDto, AlertSnoozeDto } from "./dto/alert-action.dto";
 import { AlertsService } from "./alerts.service";
 import { SessionAuthGuard } from "../common/guards/session-auth.guard";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
@@ -21,6 +22,22 @@ export class AlertsController {
   @Post("refresh")
   refresh(@CurrentUser() user: User) {
     return this.alertsService.refresh(user.id, { maxAgeMs: ALERTS_REFRESH_MAX_AGE_MS });
+  }
+
+  @Post("read-all")
+  markAllRead(@CurrentUser() user: User) {
+    return this.alertsService.markAllRead(user.id);
+  }
+
+  // Action Center: press a button on a notification (Paid, Skip, Received, Undo, ...).
+  @Post(":id/act")
+  act(@CurrentUser() user: User, @Param("id") id: string, @Body() dto: AlertActionDto) {
+    return this.alertsService.act(user.id, id, dto.action, { amount: dto.amount, expenseId: dto.expenseId, date: dto.date });
+  }
+
+  @Post(":id/snooze")
+  snooze(@CurrentUser() user: User, @Param("id") id: string, @Body() dto: AlertSnoozeDto) {
+    return this.alertsService.snooze(user.id, id, dto.days);
   }
 
   @Patch(":id/read")

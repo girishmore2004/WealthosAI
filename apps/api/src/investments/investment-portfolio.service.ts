@@ -27,6 +27,7 @@ export class InvestmentPortfolioService {
           contributionStartDate: true,
           contributionEndDate: true,
           sipCancelledAt: true,
+          sipMode: true,
           valuations: { where: { valuedAt: { lte: asOf } }, orderBy: { valuedAt: "desc" }, take: 1, select: { value: true, valuedAt: true } },
         },
       }),

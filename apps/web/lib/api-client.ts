@@ -35,7 +35,13 @@ import type {
   RetirementPlanDTO,
   PagedResult,
   AlertDTO,
+  AlertActionVerb,
   UserSettingsDTO,
+  OwnCategoryDTO,
+  PremiumPeriodDTO,
+  PremiumScheduleDTO,
+  ScheduleMode,
+  SchedulesOverviewDTO,
   PropertyDTO,
   PropertyPortfolioSummaryDTO,
   BusinessDTO,
@@ -475,6 +481,17 @@ export const api = {
     quickCreate: (data: QuickExpenseInput) =>
       request<QuickExpenseResultDTO>("/expenses/quick", { method: "POST", body: JSON.stringify(data) }),
     categories: () => request<CategoryDTO[]>("/categories"),
+    // Personal categories ("Other → add your own"): visible only to you, kept for next time.
+    createCategory: (body: { name: string; type: "NEED" | "WANT"; icon?: string }) =>
+      request<CategoryDTO>("/categories", { method: "POST", body: JSON.stringify(body) }),
+    myCategories: () => request<OwnCategoryDTO[]>("/categories/mine"),
+    renameCategory: (id: string, body: { name: string; type?: "NEED" | "WANT" }) =>
+      request<CategoryDTO>(`/categories/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+    archiveCategory: (id: string, archived: boolean) =>
+      request<CategoryDTO>(`/categories/${id}/archive`, { method: "POST", body: JSON.stringify({ archived }) }),
+    mergeCategory: (id: string, intoCategoryId: string) =>
+      request<{ moved: number }>(`/categories/${id}/merge`, { method: "POST", body: JSON.stringify({ intoCategoryId }) }),
+    deleteCategory: (id: string) => request<{ deleted: boolean }>(`/categories/${id}`, { method: "DELETE" }),
     create: (data: {
       categoryId: string;
       merchant?: string;
@@ -557,6 +574,8 @@ export const api = {
     sipChanges: (id: string) => request<SipChangeDTO[]>(`/investments/${id}/sip/changes`),
     generateSip: (id: string) => request<{ created: string[]; alreadyExisted: string[] }>(`/investments/${id}/sip/generate`, { method: "POST" }),
     generateAllSip: () => request<unknown>("/investments/sip/generate", { method: "POST" }),
+    setSipMode: (id: string, mode: ScheduleMode) =>
+      request<{ investmentId: string; mode: ScheduleMode; autoFrom: string | null }>(`/investments/${id}/sip/mode`, { method: "PUT", body: JSON.stringify({ mode }) }),
     // --- a sale: tax record, optionally with the cash effect in the same atomic write ---
     recordSale: (id: string, data: SaleInput) =>
       request<unknown>(`/investments/${id}/realized-gains`, { method: "POST", body: JSON.stringify(data) }),
@@ -613,6 +632,13 @@ export const api = {
     recordPremium: (policyId: string, body: { paidAt?: string; period?: string } = {}) =>
       request<{ created: boolean; expenseId: string; period: string }>(`/insurance/${policyId}/premiums`, { method: "POST", body: JSON.stringify(body) }),
     list: () => request<InsurancePolicyDTO[]>("/insurance"),
+    // Premium schedule (Auto / Ask me) for one policy.
+    premiumSchedule: (policyId: string) => request<PremiumScheduleDTO>(`/insurance/${policyId}/premium-schedule`),
+    setPremiumSchedule: (policyId: string, body: Record<string, unknown>) =>
+      request<{ policyId: string; mode: ScheduleMode; trackFrom: string | null }>(`/insurance/${policyId}/premium-schedule`, { method: "PUT", body: JSON.stringify(body) }),
+    premiumPeriods: (policyId: string) => request<PremiumPeriodDTO[]>(`/insurance/${policyId}/premium-schedule/periods`),
+    resolvePremiumPeriod: (policyId: string, periodKey: string, body: { action: "PAID" | "ADD" | "LINK" | "UNLINK" | "SKIP" | "NOT_TRACKED" | "REOPEN"; amount?: number; paidAt?: string; expenseId?: string }) =>
+      request<unknown>(`/insurance/${policyId}/premium-schedule/periods/${encodeURIComponent(periodKey)}`, { method: "POST", body: JSON.stringify(body) }),
     gapAnalysis: () => request<CoverageGapDTO[]>("/insurance/gap-analysis"),
     renewals: (withinDays?: number) => request<InsurancePolicyDTO[]>(`/insurance/renewals${withinDays ? `?withinDays=${withinDays}` : ""}`),
     nomineeSummary: () =>
@@ -704,6 +730,20 @@ export const api = {
     refresh: () => request<AlertDTO[]>("/alerts/refresh", { method: "POST" }),
     markRead: (id: string) => request<void>(`/alerts/${id}/read`, { method: "PATCH" }),
     dismiss: (id: string) => request<void>(`/alerts/${id}`, { method: "DELETE" }),
+    // Action Center: press one button on a notification (Paid, Skip, Received, Undo, ...).
+    act: (id: string, action: AlertActionVerb, extra: { amount?: number; expenseId?: string; date?: string } = {}) =>
+      request<{ alertId: string; verb: string; result: unknown }>(`/alerts/${id}/act`, { method: "POST", body: JSON.stringify({ action, ...extra }) }),
+    snooze: (id: string, days: number) => request<void>(`/alerts/${id}/snooze`, { method: "POST", body: JSON.stringify({ days }) }),
+    readAll: () => request<void>("/alerts/read-all", { method: "POST" }),
+  },
+  // Auto / Ask-me schedules across sections, and everything due in the next 14 days.
+  schedules: {
+    overview: () => request<SchedulesOverviewDTO>("/schedules/overview"),
+    run: () => request<{ premiums: number; sips: number; goals: number }>("/schedules/run", { method: "POST" }),
+    setGoalMode: (goalId: string, mode: ScheduleMode, contributionDay?: number) =>
+      request<unknown>(`/schedules/goals/${goalId}/mode`, { method: "PUT", body: JSON.stringify({ mode, ...(contributionDay ? { contributionDay } : {}) }) }),
+    setRecurringMode: (type: "income" | "expense", id: string, mode: "ASK" | "AUTO") =>
+      request<unknown>(`/schedules/recurring/${type}/${id}/mode`, { method: "PUT", body: JSON.stringify({ mode }) }),
   },
   settings: {
     get: () => request<UserSettingsDTO>("/settings"),

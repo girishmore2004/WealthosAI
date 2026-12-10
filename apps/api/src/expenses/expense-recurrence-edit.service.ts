@@ -67,7 +67,7 @@ export class ExpenseRecurrenceEditService {
     }
 
     const effective: EditScope = scope ?? "THIS";
-    if (dto.categoryId !== undefined) await this.expenses.assertNotSavingsCategory(dto.categoryId);
+    if (dto.categoryId !== undefined) await this.expenses.assertNotSavingsCategory(dto.categoryId, userId);
     if (effective === "FUTURE" && dto.spentAt !== undefined) {
       throw new BadRequestException("A date can only be changed for this occurrence — apply the edit to “this occurrence only”.");
     }
@@ -128,7 +128,7 @@ export class ExpenseRecurrenceEditService {
     if (dto.recurrence === "ONE_TIME") {
       throw new BadRequestException("Choose a repeating cadence, or stop the recurrence instead.");
     }
-    if (dto.categoryId !== undefined) await this.expenses.assertNotSavingsCategory(dto.categoryId);
+    if (dto.categoryId !== undefined) await this.expenses.assertNotSavingsCategory(dto.categoryId, userId);
 
     const data: Prisma.ExpenseUncheckedUpdateInput = {};
     if (dto.recurrence) data.recurrence = dto.recurrence;

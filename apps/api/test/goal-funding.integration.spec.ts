@@ -53,8 +53,8 @@ suite("Money → Goals against a real database", () => {
     ef = new EmergencyFundService(prisma, facts);
     funding = new GoalFundingService(prisma, facts, ef);
     goals = new GoalsService(prisma, funding);
-    needCat = (await client.category.upsert({ where: { name: "IT Medical" }, update: {}, create: { name: "IT Medical", type: "NEED" } })).id;
-    savingsCat = (await client.category.upsert({ where: { name: "IT Savings" }, update: {}, create: { name: "IT Savings", type: "SAVINGS" } })).id;
+    needCat = ((await client.category.findFirst({ where: { name: "IT Medical", ownerUserId: null } })) ?? (await client.category.create({ data: { name: "IT Medical", type: "NEED" } }))).id;
+    savingsCat = ((await client.category.findFirst({ where: { name: "IT Savings", ownerUserId: null } })) ?? (await client.category.create({ data: { name: "IT Savings", type: "SAVINGS" } }))).id;
   });
 
   afterAll(async () => {

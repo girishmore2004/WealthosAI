@@ -121,7 +121,9 @@ async function main() {
       // ---- categories (only add the missing ones) ---------------------------------------------
       const categoryId = new Map<string, string>();
       for (const c of dataset.categories) {
-        const row = await tx.category.upsert({ where: { name: c.name }, update: {}, create: { name: c.name, type: c.type, icon: c.icon } });
+        const row =
+          (await tx.category.findFirst({ where: { name: c.name, ownerUserId: null } })) ??
+          (await tx.category.create({ data: { name: c.name, type: c.type, icon: c.icon } }));
         categoryId.set(c.name, row.id);
       }
 

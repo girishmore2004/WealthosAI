@@ -7,6 +7,7 @@
 // import { Card } from "@/components/ui/Card";
 // import { Button } from "@/components/ui/Button";
 // import { useAuth } from "@/lib/auth-context";
+import { SchedulesPanel } from "@/components/schedules/SchedulesPanel";
 
 // const DIGESTS: DigestFrequency[] = ["DAILY", "WEEKLY", "OFF"];
 // const THEMES: Theme[] = ["LIGHT", "DARK", "SYSTEM"];
@@ -94,7 +95,7 @@
 //         <div className="flex items-center justify-between py-2">
 //           <div>
 //             <p className="text-sm text-ink">Email notifications</p>
-//             <p className="text-xs text-ink-faint">Alerts about renewals, EMIs, and goal progress.</p>
+//             <p className="text-xs text-ink-faint">Saved as your preference. In-app notifications work today; email delivery of alerts is not switched on yet.</p>
 //           </div>
 //           <input
 //             type="checkbox"
@@ -284,6 +285,8 @@ export default function SettingsPage() {
       </div>
 
       {error && <div className="panel border-loss/30 bg-loss/5 p-4 text-sm text-loss">{error}</div>}
+
+      <SchedulesPanel settings={settings} onSettings={(patch) => save(patch)} />
 
       <Card title="Notifications">
         <div className="flex items-center justify-between py-2.5">

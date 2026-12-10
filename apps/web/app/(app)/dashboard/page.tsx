@@ -61,6 +61,7 @@ import { MlInsightsPanel } from "@/components/dashboard/MlInsightsPanel";
 import { DataHealthCard } from "@/components/dashboard/DataHealthCard";
 import { MoneyOverview } from "@/components/dashboard/MoneyOverview";
 import { QuickAddMenu } from "@/components/dashboard/QuickAddMenu";
+import { UpcomingStrip } from "@/components/dashboard/UpcomingStrip";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { formatINR, formatPercent } from "@/lib/format";
 
@@ -119,6 +120,7 @@ export default function DashboardPage() {
         <KpiCard label="Spent this month" value={formatINR(summary.monthlyExpenses)} />
         <KpiCard label="Savings rate" value={formatPercent(summary.savingsRate)} tone={summary.savingsRate < 0 ? "loss" : "gain"} />
       </section>
+      <UpcomingStrip />
       <div className="grid gap-6 lg:grid-cols-2">
         <HealthScoreCard score={summary.healthScore} />
         <NetWorthCard summary={summary} />
