@@ -1,3 +1,4 @@
+import { Logo } from "@/components/brand/Logo";
 import Link from "next/link";
 
 export function ClosingCta() {
@@ -24,9 +25,7 @@ export function Footer() {
     <footer className="bg-paper">
       <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
         <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
-          <p className="font-display text-lg text-ink">
-            WealthOS <span className="text-marigold-500">AI</span>
-          </p>
+          <Logo size={26} textClassName="text-lg" />
           <div className="flex items-center gap-6 text-sm text-ink-soft">
             <a href="#modules" className="hover:text-ink">
               Modules

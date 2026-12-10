@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useAuth } from "@/lib/auth-context";
+import { LogoMark } from "@/components/brand/Logo";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -33,6 +34,7 @@ export default function OnboardingPage() {
     <div className="flex min-h-screen items-center justify-center px-4">
       <div className="w-full max-w-sm">
         <div className="mb-8 text-center">
+          <LogoMark size={44} className="mx-auto mb-3 block" />
           <p className="font-display text-2xl text-ink">Welcome to WealthOS AI</p>
           <p className="mt-1 text-sm text-ink-soft">Let&apos;s set up your profile. This takes under a minute.</p>
         </div>

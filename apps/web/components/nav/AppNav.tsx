@@ -3,6 +3,7 @@
 
 import { ReactNode, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { LogoMark } from "@/components/brand/Logo";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { AlertsBell } from "./AlertsBell";
@@ -188,9 +189,7 @@ export function AppNav() {
             className="flex items-center gap-2.5 font-display text-lg tracking-tight text-ink"
             aria-label="WealthOS AI home"
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-marigold-500 text-sm font-semibold text-onaccent">
-              W
-            </span>
+            <LogoMark size={30} />
 
             <span className={labelClass}>
               WealthOS <span className="text-marigold-600">AI</span>
