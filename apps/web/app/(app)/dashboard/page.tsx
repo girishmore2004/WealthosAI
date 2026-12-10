@@ -122,7 +122,7 @@ export default function DashboardPage() {
       </section>
       <UpcomingStrip />
       <div className="grid gap-6 lg:grid-cols-2">
-        <HealthScoreCard score={summary.healthScore} />
+        <HealthScoreCard score={summary.healthScore} summary={summary} />
         <NetWorthCard summary={summary} />
       </div>
       {overview ? (
