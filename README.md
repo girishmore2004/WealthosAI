@@ -3,9 +3,11 @@
 **WealthOS AI** is an India-first, AI-powered personal wealth operating system. It
 brings daily spending, savings, investments, loans, insurance, tax, retirement,
 property, business finances, documents, and household-wide money management into a
-single connected platform — with an AI layer (retrieval-augmented search, an agentic
-Coach, ML-based insights, statement Copilot ingestion, and a Scenario Studio) built on
-top of a deterministic, explainable financial core.
+single connected platform. Every repeating payment (SIPs, insurance premiums, salary,
+bills, goal plans, EMIs) can be handled **Auto** or **Ask me** from one **Action Center**, and
+**one AI Agent** answers questions, searches your documents, runs what-if scenarios, imports
+statements and records things for you after you approve — all on top of a deterministic,
+explainable financial core.
 
 Every number the AI layer talks about is grounded in real computation from the
 platform's own services, never invented. See [Architecture](#architecture) for how the
@@ -39,22 +41,27 @@ WealthOS AI is built for individuals and households in India who want one place 
 track and plan their entire financial life — not a single-purpose budgeting app, but a
 full "money OS":
 
-- **Money modules**: income, expenses, investments, loans/debt, insurance, property,
-  business finances, goals, retirement, tax planning, and a document vault.
+- **Money modules**: income, expenses (with your own categories), investments and SIPs,
+  insurance with premium schedules, goals, emergency fund, money lent (receivables),
+  loans/EMIs, retirement, tax planning, property, business and a document vault.
+- **Auto or Ask me**: every repeating payment is either recorded on its due date (with Undo)
+  or waits for one tap in the Action Center — never back-filled, never double-counted.
 - **Planning & analytics**: a net-worth/health-score dashboard, monthly/yearly reports,
   a rules-based alerts engine, and a What-If Simulator for scenario planning.
 - **Household finance**: multiple household members with role-scoped visibility
   (owners see per-member breakdowns, members see aggregate rollups).
-- **AI features**, layered on top of the deterministic core rather than replacing it:
-  - **RAG-powered AI Search** over your own documents, reports, and financial history.
-  - **Agentic Coach** — plans, verifies, and explains answers to financial questions,
-    with every number traced back to a deterministic calculation.
-  - **ML Insights** — real statistical models (regression, MAD-based anomaly
-    detection, logistic scoring, z-tests) over your own data, not a black-box score.
-  - **Copilot Ingestion** — turns pasted bank/card statement text into a reviewable
-    queue of categorized expense suggestions; nothing is written until you approve it.
-  - **Scenario Studio** — natural-language "what if" questions turned into ranked,
-    explained simulator runs.
+- **One AI Agent** (`/ai-agent`), layered on top of the deterministic core rather than
+  replacing it. Search, coaching, insights, what-if scenarios, statement import and
+  day-to-day records used to be separate pages; they are now one conversation:
+  - answers from your own data, every number traced back to a deterministic calculation;
+  - search over your documents, reports and history (RAG), with citations;
+  - statistical insights (regression, anomaly detection, risk scoring) — no black box;
+  - natural-language what-if questions run through the Simulator;
+  - bank/card statement import into a review queue — nothing saved until you approve;
+  - approval-gated actions: add an expense, mark a SIP or premium paid, record money returned;
+  - a memory panel where you see, correct or delete what the agent remembers.
+  The old single-feature routes (`/ai-search`, `/coach`, `/scenario-studio`,
+  `/copilot-ingestion`) redirect to the agent.
 
 **Target users**: individuals and families in India managing money across multiple
 accounts, asset classes, and financial goals, plus developers who want a reference
@@ -114,8 +121,8 @@ implementation of a full-stack, India-specific fintech-style product with a real
 **Design principle — deterministic core, AI as an explanation layer**: every
 financial calculation (net worth, amortization, tax regime comparison, retirement
 corpus, goal feasibility, simulator projections) is computed by plain TypeScript
-services with no model call involved. The AI layer (RAG, Coach, ML Insights, Scenario
-Studio, Copilot Ingestion) reads from and explains that deterministic output — it does
+services with no model call involved. The AI layer — one AI Agent and its search, coaching,
+insights, what-if and statement-import tools — reads from and explains that deterministic output — it does
 not replace it. Where an AI-composed answer would introduce a number that cannot be
 traced back to something already computed, it is discarded and the raw computed facts
 are returned instead. This is enforced in code (e.g. `NumericConsistencyVerifier`), not
@@ -191,15 +198,17 @@ building either app standalone (see [Local development setup](#local-development
 
 ### Money modules
 - **Income** — recurring and one-off income tracking with forecasting.
-- **Expenses** — categorized spending, breakdowns, and merchant-based subscription
-  detection with confidence scoring.
-- **Investments** — portfolio tracking across asset types, plus a target-allocation
-  rebalancer that suggests BUY/SELL/HOLD actions.
-- **Loans** — amortization schedules, prepayment calculators, snowball/avalanche
-  payoff strategies.
-- **Insurance** — policy tracking with a coverage-gap analysis and nominee summary.
-- **Goals** — savings goals with a feasibility heuristic (on-track / at-risk /
-  off-track).
+- **Expenses** — categorized spending, breakdowns, merchant-based subscription
+  detection, budgets, and **personal categories** ("Other — add your own").
+- **Investments** — holdings with a full cashflow ledger, SIP schedules and instalments,
+  XIRR-style returns, allocation, and a target-allocation rebalancer.
+- **Loans** — amortization schedules, "mark EMI paid", prepayment calculators,
+  snowball/avalanche payoff strategies.
+- **Insurance (Protect)** — policy tracking, coverage-gap analysis, nominee summary, and a
+  per-policy premium schedule that posts premiums to Expenses.
+- **Goals & emergency fund** — a goal ledger (add / use / move money), monthly plans and
+  months-of-cover for the emergency fund.
+- **Receivables** — money lent to people, partial returns and due-date reminders.
 - **Retirement** — corpus and SIP planning based on stated assumptions.
 - **Tax planning** — old vs. new Indian income tax regime comparison.
 - **Property** — a property portfolio with valuation tracking.
@@ -238,34 +247,34 @@ visible only to their owner.
   scenario types (SIP increases, loan prepayment, retirement-age shifts, house
   purchase, and more), with real persistence of saved scenarios.
 
-### AI features
-All AI features route through a single **AI Gateway** and are additive to, never a
-replacement for, the deterministic modules above.
+### AI Agent
+Every AI capability is reached through **one AI Agent** (`apps/api/src/ai/agent`, page
+`/ai-agent`). It classifies each message with deterministic rules first (a model only when
+unclear), picks tools from one registry, and every tool that changes data shows an approval
+card first (HIGH-risk tools always ask). The modules below are the agent's building blocks;
+they are no longer separate pages.
 
 - **AI Gateway** (`apps/api/src/ai/gateway`) — the one place in the codebase that
   talks to a language model. Handles PII redaction, token budgeting, prompt
-  versioning, model routing (small vs. large model by task type), JSON-schema
-  response validation with retry, and interaction logging.
-- **RAG Search** (`apps/api/src/ai/rag`) — indexes a user's own documents, reports,
-  coach history, and financial snapshot into locally computed embeddings; hybrid
-  (semantic + keyword + recency + source-priority) retrieval; reranking; and
-  citation-aware answer synthesis that refuses to answer when evidence is weak.
-- **Agentic Coach** (`apps/api/src/ai/coach`) — a planning/execution/verification
-  pipeline layered over the original deterministic intent router. Numeric claims in
-  composed answers are verified against already-computed facts before being shown;
-  anything that doesn't check out falls back to the raw facts.
-- **ML Insights** (`apps/api/src/ai/ml-insights`) — real, named statistical models
-  (linear regression, MAD-based anomaly detection, a weighted debt-risk scorecard,
-  logistic goal-success scoring, two-window z-tests for behavioral drift) computed
-  over the user's own data — no language model call in this module.
-- **Copilot Ingestion** (`apps/api/src/ai/copilot-ingestion`) — turns pasted
-  statement text into a reviewable queue: deterministic parsing first, AI fallback
-  only for lines that don't parse cleanly, duplicate/anomaly/recurring-charge
-  detection, and a human approval step before anything is written as an `Expense`.
-- **Scenario Studio** (`apps/api/src/ai/scenario-studio`) — parses natural-language
-  "what if" prompts into Simulator parameters, expands them into best/base/worst/
-  constrained variants and a sensitivity analysis, ranks them, and explains the
-  result — all numbers come from re-running the same deterministic Simulator engine.
+  versioning, model routing, JSON-schema response validation with retry, and
+  interaction logging.
+- **Search over your data** (`apps/api/src/ai/rag`) — locally computed embeddings over your
+  documents, reports and financial snapshot; hybrid retrieval, reranking and citation-aware
+  answers that refuse when evidence is weak.
+- **Coaching** (`apps/api/src/ai/coach`) — planning / execution / verification over the
+  deterministic intent router; numbers are checked against computed facts before they are
+  shown. Its proactive nudges appear in the Action Center.
+- **Insights** (`apps/api/src/ai/ml-insights`) — named statistical models (regression,
+  MAD anomaly detection, debt-risk scorecard, goal-success scoring, z-tests) — no LLM.
+- **Statement import** (`apps/api/src/ai/copilot-ingestion`) — deterministic parsing first,
+  AI only for lines that don't parse, duplicate/recurring detection, and a review queue.
+- **What-if** (`apps/api/src/ai/scenario-studio`) — natural-language questions turned into
+  Simulator runs with best/base/worst variants; every number comes from the Simulator.
+- **Money actions** (`apps/api/src/ai/agent/tools/money-action-tools.service.ts`) —
+  `add_expense`, `record_sip_payment`, `record_premium_payment`, `record_money_returned`,
+  each wrapping the same service method the page uses, behind an approval card.
+- **Memory** — the agent's memory can be reviewed, corrected and deleted from the page;
+  documents can be attached to a chat message.
 
 ---
 
@@ -421,7 +430,7 @@ browser's perspective:
 
 ## AI features configuration
 
-AI features (RAG Search, Agentic Coach, Scenario Studio, Copilot Ingestion) are
+The AI Agent and its building blocks (search, coaching, what-if, statement import) are
 powered by **Groq**, which serves open-source models (Llama 3.1 / 3.3) over an
 OpenAI-compatible HTTP API. Embeddings for RAG are computed **locally** via
 `@xenova/transformers`, not through Groq.
@@ -557,9 +566,11 @@ on every push/PR to `main`.
       (rollup-only) view differs from the owner view.
 - [ ] Run the What-If Simulator with at least one scenario type and confirm a saved
       scenario appears in comparison view.
-- [ ] With `GROQ_API_KEY` set: run `POST /ai/health/self-test`, then AI Search, Coach
-      (Advanced tab), Scenario Studio, and Copilot Ingestion each produce a response
-      without an unhandled error.
+- [ ] With `GROQ_API_KEY` set: run `POST /ai/health/self-test`, then in the AI Agent ask a
+      question, search a document, ask a what-if, import a statement and approve one
+      action — each produces a response without an unhandled error.
+- [ ] Action Center: an "Ask me" SIP or premium due today shows Paid / Skip; Paid records it
+      once; Auto posts on the due date with Undo.
 - [ ] Without `GROQ_API_KEY` set: confirm the app still boots and non-AI features work
       normally.
 
@@ -592,7 +603,8 @@ on every push/PR to `main`.
   (`AiInteractionLog`) for auditability — including calls that failed or were
   refused — and every Coach interaction (including refusals) is logged to
   `CoachInteraction`/`AgenticCoachRun`.
-- **Human-in-the-loop for AI-suggested writes**: Copilot Ingestion never creates an
+- **Human-in-the-loop for AI-suggested writes**: the AI Agent changes data only through an
+  approval card, and statement import never creates an
   `Expense` row automatically — every AI-suggested transaction sits in a review queue
   until a person explicitly approves it, including an explicit conflict-resolution
   choice for suspected duplicates.
