@@ -75,23 +75,17 @@ export default function InvestmentsPage() {
   const [analytics, setAnalytics] = useState<InvestmentAnalyticsDTO | null>(null);
   const [portfolio, setPortfolio] = useState<InvestmentPortfolioDTO | null>(null);
   const [filter, setFilter] = useState<FilterKey>("ALL");
-  const [tab, setTabState] = useState<TabKey>("holdings");
-  // Tab (and the SIP to open) live in the URL — ?tab=sips&holding=<id> — so the back button works and
-  // a notification can open exactly the right place.
+  const [tab, setTab] = useState<TabKey>("holdings");
+  // Deep link from a notification or the Upcoming strip: /money/investments?tab=sips&holding=<id>
+  // opens that tab (and that SIP's instalments) once, when the page opens. Clicking tabs afterwards
+  // does not rewrite the address.
   const [focusHolding, setFocusHolding] = useState<string | null>(null);
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     const t = q.get("tab");
-    if (t && TABS.some((x) => x.key === t)) setTabState(t as TabKey);
+    if (t && TABS.some((x) => x.key === t)) setTab(t as TabKey);
     setFocusHolding(q.get("holding"));
   }, []);
-  const setTab = (t: TabKey) => {
-    setTabState(t);
-    const url = new URL(window.location.href);
-    url.searchParams.set("tab", t);
-    if (t !== "sips") url.searchParams.delete("holding");
-    window.history.replaceState(null, "", url.toString());
-  };
   const [portfolioProjection, setPortfolioProjection] = useState<PortfolioProjectionDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
