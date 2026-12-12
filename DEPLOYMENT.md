@@ -121,7 +121,7 @@ demo, not recommended once other people depend on the data.)
    | Setting | Value |
    |---|---|
    | **Root Directory** | *(leave blank — repo root, so npm workspaces can resolve `packages/db` and `packages/types`)* |
-   | **Runtime** | Node |
+   | **Runtime** | Node (version pinned to 22 by `.node-version` and `engines`; Node 24 breaks Prisma 5 TLS to the database) |
    | **Build Command** | `npm install && npm run db:generate && npm run db:migrate:deploy && npm run build:api` |
    | **Start Command** | `node apps/api/dist/main.js` |
    | **Instance Type** | Free |
