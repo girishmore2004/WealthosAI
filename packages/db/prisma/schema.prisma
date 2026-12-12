@@ -2,7 +2,12 @@
 // Uses PostgreSQL only — no paid managed DB required; docker-compose.yml runs it locally for free.
 
 generator client {
-  provider = "prisma-client-js"
+  provider   = "prisma-client-js"
+  // Run the query engine as its own process (like `prisma migrate deploy` does) instead of
+  // loading it inside Node. On Render, the in-process engine fails its TLS handshake with
+  // "P1011 Error opening a TLS connection: OpenSSL error" while the separate migrate engine
+  // connects fine. Same queries, same results; only where the engine runs changes.
+  engineType = "binary"
 }
 
 datasource db {
