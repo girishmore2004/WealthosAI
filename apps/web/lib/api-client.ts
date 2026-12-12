@@ -112,7 +112,23 @@ class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+// When two parts of a page ask for the same data at the same moment (the dashboard, the alerts bell
+// and a widget all reading one endpoint on load), send ONE request and give every caller its result.
+// Only identical GETs that are still in flight are shared; nothing is cached after it settles, so
+// every later read still hits the server and numbers are never stale.
+const inFlightGets = new Map<string, Promise<unknown>>();
+
+function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const method = (options.method ?? "GET").toUpperCase();
+  if (method !== "GET" || options.body !== undefined || process.env.NODE_ENV === "test") return send<T>(path, options);
+  const existing = inFlightGets.get(path);
+  if (existing) return existing as Promise<T>;
+  const p = send<T>(path, options).finally(() => inFlightGets.delete(path));
+  inFlightGets.set(path, p);
+  return p;
+}
+
+async function send<T>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     ...options,
     credentials: "include", // sends the wos_session cookie

@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit } from "@nestjs/common";
+import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service";
 
 export interface ActivePrompt {
@@ -395,16 +395,26 @@ const DEFAULT_PROMPTS: ActivePrompt[] = [
 
 @Injectable()
 export class PromptRegistryService implements OnModuleInit {
+  private readonly logger = new Logger(PromptRegistryService.name);
+
   constructor(private prisma: PrismaService) {}
 
-  async onModuleInit() {
-    for (const prompt of DEFAULT_PROMPTS) {
-      await this.prisma.client.aiPromptVersion.upsert({
-        where: { name_version: { name: prompt.name, version: prompt.version } },
-        update: {},
-        create: { name: prompt.name, version: prompt.version, template: prompt.template, isActive: true },
-      });
-    }
+  onModuleInit(): void {
+    // Seed in the background so boot doesn't wait on one DB round-trip per prompt (getActive()
+    // already falls back to the in-code default until a row exists). Same rows as before: only
+    // missing name+version pairs are created, existing ones are never touched.
+    void this.seedDefaults().catch((err) => this.logger.warn(`Prompt seeding failed, using in-code defaults: ${(err as Error).message}`));
+  }
+
+  private async seedDefaults() {
+    const existing = await this.prisma.client.aiPromptVersion.findMany({ select: { name: true, version: true } });
+    const have = new Set(existing.map((r) => `${r.name}@${r.version}`));
+    const missing = DEFAULT_PROMPTS.filter((p) => !have.has(`${p.name}@${p.version}`));
+    if (missing.length === 0) return;
+    await this.prisma.client.aiPromptVersion.createMany({
+      data: missing.map((p) => ({ name: p.name, version: p.version, template: p.template, isActive: true })),
+      skipDuplicates: true,
+    });
   }
 
   async getActive(name: string): Promise<ActivePrompt> {

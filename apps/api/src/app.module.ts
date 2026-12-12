@@ -1,3 +1,4 @@
+import { HealthModule } from "./health/health.module";
 import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import configuration from "./config/configuration";
@@ -40,6 +41,7 @@ import { TransfersModule } from "./transfers/transfers.module";
 
 @Module({
   imports: [
+    HealthModule,
     ConfigModule.forRoot({ isGlobal: true, load: [configuration] }),
     PrismaModule,
     RedisModule,

@@ -31,7 +31,13 @@ export class DigestService implements OnModuleInit, OnModuleDestroy {
     private mailer: MailerService,
   ) {}
 
-  async onModuleInit() {
+  onModuleInit(): void {
+    // Register the repeating job in the background: the API starts answering requests right away
+    // instead of waiting on Redis round-trips at boot. The job itself and its timing are unchanged.
+    void this.registerRepeatingJob();
+  }
+
+  private async registerRepeatingJob() {
     try {
       const redisUrl = this.config.get<string>("redisUrl");
       if (!redisUrl || !this.mailer.isConfigured()) {

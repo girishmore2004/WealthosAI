@@ -7,6 +7,7 @@ import { AppNav } from "@/components/nav/AppNav";
 import { BottomTabBar } from "@/components/nav/BottomTabBar";
 import { ActionBanner, ActionCenterDrawer } from "@/components/nav/AlertsBell";
 import { ActionCenterProvider } from "@/lib/action-center";
+import { SlowLoadNotice } from "@/components/system/SlowLoadNotice";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -19,7 +20,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   if (loading || !user) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-paper">
-        <p className="text-sm text-ink-faint">Loading…</p>
+        <SlowLoadNotice />
       </div>
     );
   }

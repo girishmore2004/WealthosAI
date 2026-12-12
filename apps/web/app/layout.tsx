@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { AuthProvider } from "@/lib/auth-context";
 import "./globals.css";
+import { ServerWarmup } from "@/components/system/ServerWarmup";
 
 export const metadata: Metadata = {
   title: "WealthOS AI — Understand, grow, and protect your money",
@@ -17,8 +18,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        {/* Open the connection to the API early (DNS + TLS) so the first data request starts faster. */}
+        <link rel="preconnect" href={process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000"} crossOrigin="use-credentials" />
       </head>
       <body className="min-h-screen bg-paper font-sans text-ink antialiased">
+        <ServerWarmup />
         <AuthProvider>{children}</AuthProvider>
       </body>
     </html>
