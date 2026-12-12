@@ -64,6 +64,7 @@ import { QuickAddMenu } from "@/components/dashboard/QuickAddMenu";
 import { UpcomingStrip } from "@/components/dashboard/UpcomingStrip";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { formatINR, formatPercent } from "@/lib/format";
+import { SlowLoadNotice } from "@/components/system/SlowLoadNotice";
 
 export default function DashboardPage() {
   const [summary, setSummary] = useState<DashboardSummaryDTO | null>(null);
@@ -98,7 +99,11 @@ export default function DashboardPage() {
   }
 
   if (!summary) {
-    return <p className="text-sm text-ink-faint">Loading your numbers…</p>;
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center">
+        <SlowLoadNotice label="Loading your numbers…" />
+      </div>
+    );
   }
 
   return (
