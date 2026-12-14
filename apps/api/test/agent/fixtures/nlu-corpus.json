@@ -10132,9 +10132,7 @@
 "q": "What did we decide last time?",
 "att": false,
 "intent": "memory_recall",
-"tools": [
-"financial_history"
-],
+"tools": [],
 "cat": "memory",
 "style": "clean",
 "set": "tuning"
@@ -10143,9 +10141,7 @@
 "q": "what did we decide last time",
 "att": false,
 "intent": "memory_recall",
-"tools": [
-"financial_history"
-],
+"tools": [],
 "cat": "memory",
 "style": "casual",
 "set": "tuning"
@@ -10154,9 +10150,7 @@
 "q": "please what did we decide last time?",
 "att": false,
 "intent": "memory_recall",
-"tools": [
-"financial_history"
-],
+"tools": [],
 "cat": "memory",
 "style": "polite",
 "set": "tuning"
@@ -10165,9 +10159,7 @@
 "q": "wat did we decide last time",
 "att": false,
 "intent": "memory_recall",
-"tools": [
-"financial_history"
-],
+"tools": [],
 "cat": "memory",
 "style": "shorthand",
 "set": "tuning"
@@ -10176,9 +10168,7 @@
 "q": "What do you remember about me?",
 "att": false,
 "intent": "memory_recall",
-"tools": [
-"financial_history"
-],
+"tools": [],
 "cat": "memory",
 "style": "clean",
 "set": "tuning"
@@ -10187,9 +10177,7 @@
 "q": "what do you remember about me",
 "att": false,
 "intent": "memory_recall",
-"tools": [
-"financial_history"
-],
+"tools": [],
 "cat": "memory",
 "style": "casual",
 "set": "tuning"
@@ -10198,9 +10186,7 @@
 "q": "can you what do you remember about me?",
 "att": false,
 "intent": "memory_recall",
-"tools": [
-"financial_history"
-],
+"tools": [],
 "cat": "memory",
 "style": "polite",
 "set": "tuning"
@@ -10209,9 +10195,7 @@
 "q": "wat do u remember about me",
 "att": false,
 "intent": "memory_recall",
-"tools": [
-"financial_history"
-],
+"tools": [],
 "cat": "memory",
 "style": "shorthand",
 "set": "tuning"
@@ -10220,9 +10204,7 @@
 "q": "ok so what do you remember about me thanks",
 "att": false,
 "intent": "memory_recall",
-"tools": [
-"financial_history"
-],
+"tools": [],
 "cat": "memory",
 "style": "rambling",
 "set": "tuning"
@@ -10231,9 +10213,7 @@
 "q": "What did I tell you about my salary earlier?",
 "att": false,
 "intent": "memory_recall",
-"tools": [
-"financial_history"
-],
+"tools": [],
 "cat": "memory",
 "style": "clean",
 "set": "tuning"
@@ -10242,9 +10222,7 @@
 "q": "what did i tell you about my salary earlier",
 "att": false,
 "intent": "memory_recall",
-"tools": [
-"financial_history"
-],
+"tools": [],
 "cat": "memory",
 "style": "casual",
 "set": "tuning"
@@ -10253,9 +10231,7 @@
 "q": "could you what did I tell you about my salary earlier?",
 "att": false,
 "intent": "memory_recall",
-"tools": [
-"financial_history"
-],
+"tools": [],
 "cat": "memory",
 "style": "polite",
 "set": "tuning"
@@ -10264,9 +10240,7 @@
 "q": "wat did i tell u about my salary earlier",
 "att": false,
 "intent": "memory_recall",
-"tools": [
-"financial_history"
-],
+"tools": [],
 "cat": "memory",
 "style": "shorthand",
 "set": "tuning"
@@ -10275,9 +10249,7 @@
 "q": "Remind me what we discussed about my car goal",
 "att": false,
 "intent": "memory_recall",
-"tools": [
-"financial_history"
-],
+"tools": [],
 "cat": "memory",
 "style": "clean",
 "set": "tuning"
@@ -10286,9 +10258,7 @@
 "q": "hey, remind me what we discussed about my car goal",
 "att": false,
 "intent": "memory_recall",
-"tools": [
-"financial_history"
-],
+"tools": [],
 "cat": "memory",
 "style": "polite",
 "set": "tuning"
@@ -10297,9 +10267,7 @@
 "q": "remind me wat we discussed about my car goal",
 "att": false,
 "intent": "memory_recall",
-"tools": [
-"financial_history"
-],
+"tools": [],
 "cat": "memory",
 "style": "shorthand",
 "set": "tuning"
@@ -10308,9 +10276,7 @@
 "q": "bro remind me what we discussed about my car goal please",
 "att": false,
 "intent": "memory_recall",
-"tools": [
-"financial_history"
-],
+"tools": [],
 "cat": "memory",
 "style": "rambling",
 "set": "tuning"
