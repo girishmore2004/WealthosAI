@@ -5,8 +5,37 @@ import { MERCHANT_NOISE_PATTERNS } from "../copilot-ingestion.constants";
  * mechanical part of "merchant normalization" that's genuinely rule-based, not a
  * model guess. Returns a title-cased, trimmed string; e.g. "POS AMAZON.IN 4829102"
  * → "Amazon.in". */
+// Statement narrations pack several fields into one string, separated by "-" or "/":
+//   "UPI-SWIGGY-swiggy@icici-ICIC0000103-434512345678"  ->  "SWIGGY"
+//   "UPI/DR/434512345678/SWIGGY/YESB/swiggy@yesb/Payment" -> "SWIGGY"
+//   "POS 4521XXXXXXXX8812 DMART AVENUE SUPERMARKET"       -> "DMART AVENUE SUPERMARKET"
+// Fields that are never the merchant are dropped: payment-rail words, UPI handles (x@y), IFSC codes, bank short codes,
+// reference numbers and masked card numbers. If nothing would be left, the original text is kept.
+const RAIL_TOKENS = new Set(["upi", "dr", "cr", "p2m", "p2a", "neft", "imps", "rtgs", "ach", "ach d", "ach dr", "nach", "bil", "onl", "pos", "ecom", "mmt", "payment", "paid", "pay", "txn", "ref", "upi dr", "upi cr", "neft dr", "neft cr", "imps dr", "imps cr", "to", "by"]);
+const BANK_CODES = new Set(["yesb", "hdfc", "icic", "utib", "sbin", "kkbk", "punb", "barb", "idib", "ioba", "cnrb", "ubin", "indb", "fdrl", "ratn", "aubl", "idfb", "pytm", "airp", "jiop", "ibkl", "cbin", "bkid", "mahb", "ucba", "psib", "kvbl", "sibl", "tmbl", "dlxb", "csbk", "esfb"]);
+function isNoiseToken(token: string): boolean {
+  const t = token.trim().toLowerCase();
+  if (!t) return true;
+  if (RAIL_TOKENS.has(t)) return true;
+  if (t.includes("@")) return true; // UPI handle
+  if (/^[a-z]{4}0[a-z0-9]{6}$/i.test(t)) return true; // IFSC
+  if (BANK_CODES.has(t)) return true;
+  if (/^[a-z]{0,4}\d{5,}[a-z0-9]*$/i.test(t) || /^\d+$/.test(t)) return true; // reference numbers (SIP000123, 434512345678)
+  if (/x{3,}/i.test(t) && /\d/.test(t)) return true; // masked card
+  return false;
+}
+export function stripNarrationFields(raw: string): string {
+  const withoutCards = raw.replace(/\b\d{0,6}[xX*]{4,}\d{0,4}\b/g, " ");
+  if (!/[-/]/.test(withoutCards)) return withoutCards.replace(/\s+/g, " ").trim();
+  const kept = withoutCards
+    .split(/[-/]/)
+    .map((t) => t.replace(/\s+/g, " ").trim())
+    .filter((t) => !isNoiseToken(t));
+  return kept.length ? kept.join(" ") : raw;
+}
+
 export function normalizeMerchantText(raw: string): string {
-  let cleaned = raw;
+  let cleaned = stripNarrationFields(raw);
   for (const pattern of MERCHANT_NOISE_PATTERNS) {
     cleaned = cleaned.replace(pattern, "");
   }

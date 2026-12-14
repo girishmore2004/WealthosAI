@@ -23,6 +23,14 @@ const MAX_RAW_TEXT_EXCERPT_CHARS = 4000;
 // A statement longer than this is expected to be split into smaller imports.
 const MAX_LINES_PER_BATCH = 200;
 
+const DATE_LIKE = /\b\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}\b|\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b|\b\d{1,2}[\s/-](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[\s/,-]+\d{2,4}\b/i;
+/** Lines that look like transaction rows (they carry a date); at least 1 so a ratio is always defined when text exists. */
+function transactionLikeLines(text: string): number {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (lines.length === 0) return 0;
+  return Math.max(1, lines.filter((l) => DATE_LIKE.test(l)).length);
+}
+
 /** Determines which of the deterministic parser's leftover lines are actually sent to
  * the AI statement-understanding fallback (`StatementUnderstandingService`).
  *
@@ -105,13 +113,13 @@ export class CopilotIngestionService {
    * pasted text would. */
   async ingestFromOcr(userId: string, sourceLabel: string, fileBuffer: Buffer, mimeType: string, defaultPaymentMethod: PaymentMethod) {
     const ocrResult = await this.ocrAdapter.process(fileBuffer, mimeType);
-    const { parsed: deterministicallyParsed } = parseStatementText(ocrResult.text);
-    const totalOcrLines = ocrResult.text.split(/\r?\n/).filter((l) => l.trim().length > 0).length;
+    const { parsed: deterministicallyParsed, skippedLines } = parseStatementText(ocrResult.text);
+    const totalOcrLines = transactionLikeLines(ocrResult.text);
 
     const quality = this.ocrQuality.estimate({
       engineConfidence: ocrResult.engineConfidence,
       totalLines: totalOcrLines,
-      deterministicallyParsedLines: deterministicallyParsed.length,
+      deterministicallyParsedLines: Math.min(totalOcrLines, deterministicallyParsed.length + (skippedLines?.length ?? 0)),
     });
 
     return this.ingestParsedText(userId, sourceLabel, ocrResult.text, defaultPaymentMethod, "OCR_IMAGE", quality.extractionConfidence, null);
@@ -146,8 +154,11 @@ export class CopilotIngestionService {
     });
     if (existing) return existing;
 
-    const { parsed: deterministicallyParsed } = parseStatementText(ocrText);
-    const totalLines = ocrText.split(/\r?\n/).filter((l) => l.trim().length > 0).length;
+    const { parsed: deterministicallyParsed, skippedLines } = parseStatementText(ocrText);
+    // Quality is judged on the rows that look like transactions (they carry a date), not on headers, addresses and
+    // footers: a perfectly read digital PDF scored "71%" because of its letterhead. Rows understood and deliberately
+    // skipped (salary, balances) count as read correctly.
+    const totalLines = transactionLikeLines(ocrText);
 
     const quality = this.ocrQuality.estimate({
       // TesseractOcrAdapter always reports a real engineConfidence; MockOcrAdapter
@@ -156,7 +167,7 @@ export class CopilotIngestionService {
       // against real OCR output in production, where the adapter is Tesseract.
       engineConfidence: engineConfidence ?? 0.5,
       totalLines,
-      deterministicallyParsedLines: deterministicallyParsed.length,
+      deterministicallyParsedLines: Math.min(totalLines, deterministicallyParsed.length + (skippedLines?.length ?? 0)),
     });
 
     return this.ingestParsedText(
@@ -225,9 +236,12 @@ export class CopilotIngestionService {
     }));
 
     const items: IngestReviewItemData[] = [];
+    // Savings/investment categories (e.g. "SIP Investment", "Emergency Fund") can never be used for an expense, so they are
+    // never suggested: suggesting one left the item impossible to approve.
+    const spendable = (categories as { id: string; name: string; type?: string }[]).filter((c) => c.type !== "SAVINGS");
     for (const line of allParsed) {
       items.push(
-        await this.buildReviewItem(userId, line, categories, existingForDupeCheck, subscriptions, allTransactionPoints, defaultPaymentMethod, ocrExtractionConfidence),
+        await this.buildReviewItem(userId, line, spendable, existingForDupeCheck, subscriptions, allTransactionPoints, defaultPaymentMethod, ocrExtractionConfidence),
       );
     }
 
@@ -332,14 +346,24 @@ export class CopilotIngestionService {
       hasReconciliationMismatch,
     });
 
+    // Lines that are not ordinary spending get a plain-language note on the review card (rationale is shown there), and an
+    // investment contribution gets NO category suggestion, so it is not approved as an expense by accident (that would
+    // count the money twice once the SIP instalment is also recorded under Investments).
+    const notes: string[] = [];
+    const isInvestment = reconciliationResult.transactionKind === "INVESTMENT_CONTRIBUTION";
+    if (isInvestment) notes.push("This looks like a SIP / investment contribution, not spending. Reject it here and mark the instalment paid under Investments (or in the Action Center), so it is not counted twice.");
+    else if (reconciliationResult.transactionKind === "LOAN_EMI") notes.push(reconciliationResult.reconciliationNote ?? "This looks like a loan EMI. EMIs are tracked under Loans; approve it here only if you also want it in your spending.");
+    if (/\b(atm|cash)\s*(wdl|withdrawal|withdraw|wd)\b|\batm\b/i.test(line.merchantRaw)) notes.push("Cash withdrawal: approving records it as spending now. Skip it if you log cash purchases separately, so they are not counted twice.");
+    const rationale = notes.length ? `${notes.join(" ")} (${score.rationale})` : score.rationale;
+
     return {
       rawLine: line.rawLine,
       parsedDate: line.date,
       parsedAmount: line.amount,
       merchantRaw: line.merchantRaw,
       merchantNormalized,
-      suggestedCategoryId: categorySuggestion.categoryId,
-      suggestedCategoryName: categorySuggestion.categoryName,
+      suggestedCategoryId: isInvestment ? null : categorySuggestion.categoryId,
+      suggestedCategoryName: isInvestment ? null : categorySuggestion.categoryName,
       categorySuggestionConfidence: categorySuggestion.confidence,
       suggestionSource: categorySuggestion.source,
       merchantMemorySampleSize: categorySuggestion.memorySampleSize,
@@ -355,7 +379,7 @@ export class CopilotIngestionService {
       matchedRecordId: reconciliationResult.matchedRecordId ?? null,
       missingFields,
       overallConfidence: score.overallConfidence,
-      rationale: score.rationale,
+      rationale,
       needsActiveLearningReview: score.needsActiveLearningReview,
     };
   }

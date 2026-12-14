@@ -1580,7 +1580,7 @@ function StatementReviewItem({
           </p>
 
           <p className="mt-0.5 text-xs text-ink-faint">
-            {new Date(item.parsedDate).toLocaleDateString()} ·{" "}
+            {new Date(item.parsedDate).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })} ·{" "}
             {formatINR(Number(item.parsedAmount))}
           </p>
         </div>
