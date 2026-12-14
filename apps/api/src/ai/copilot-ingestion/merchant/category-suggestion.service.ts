@@ -109,6 +109,17 @@ export class CategorySuggestionService {
       }
     }
 
+    // Well-known merchants (Swiggy/Zomato -> food, Uber/petrol -> transport, Netflix -> entertainment, DMart -> groceries…)
+    // were only used when the AI was down. In a live demo test the AI put Swiggy and Zomato under "Utilities" (it saw a
+    // raw UPI narration). With no personal memory for the merchant, a matching known-merchant rule now beats an AI guess
+    // that disagrees with it unless the AI is very sure. Personal memory (what this user approved before) always wins.
+    if (!memoryCandidate) {
+      const known = ruleBasedCategorySuggestion(merchantNormalized, categories);
+      if (known && (!aiCandidate || (aiCandidate.categoryId !== known.categoryId && aiCandidate.confidence < 0.85))) {
+        return { ...known, confidence: Math.max(known.confidence, 0.75), source: "rule_based_fallback", memorySampleSize: 0 };
+      }
+    }
+
     const ranked = await this.ranking.rank(userId, { memory: memoryCandidate, ai: aiCandidate, global: globalCandidate });
     if (ranked) {
       return { ...ranked, memorySampleSize: memoryForRanking?.sampleSize ?? 0 };
