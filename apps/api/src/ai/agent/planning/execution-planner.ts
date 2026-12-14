@@ -13,7 +13,7 @@ import { isTopCategoriesQuestion } from "../analysis/category-spending";
 const ANOMALY = /\b(anomal|unusual|odd|suspicious|outlier|forecast|predict|projection|risk|drift|trend)/i;
 const HISTORY = /\b(history|over time|changed|change in|since (?:last|my)|how has|progress|compared? (?:to|with) (?:last|previous)|previous (?:month|snapshot))\b/i;
 const WEALTH_PROJECTION = /\b(predict|project(?:ion)?|forecast|estimate|calculate|what will|how much will|where will)\b[^.?!]{0,50}\b(wealth|net ?worth|corpus|total (?:savings|money|assets)|be worth|my money)\b|\b(wealth|net ?worth|corpus)\b[^.?!]{0,40}\b(after|in|by|over)\s+(?:the next\s+)?\d{1,2}\s*(?:years?|yrs?)\b/i;
-const POLICY_DETAILS = /\b(all|my|every|each)\b[^.?!]{0,25}\b(polic(?:y|ies)|insurances?)\b[^.?!]{0,60}\b(detail\w*|about|explain|summar\w*|document\w*|terms|features|benefits|cover(?:age)?|everything)\b|\b(detail\w*|about|explain|summar\w*|tell me)\b[^.?!]{0,40}\b(all|my|every|each)\b[^.?!]{0,15}\b(polic(?:y|ies)|insurances?)\b/i;
+const POLICY_DETAILS = /\b(all|every|each)\b[^.?!]{0,25}\b(polic(?:y|ies)|insurances?)\b|\bmy\s+(?:all\s+)?(?:policies|insurances)\b[^.?!]{0,60}\b(detail\w*|about|explain|summar\w*|terms|features|benefits|everything|document\w*)\b|\b(detail\w*|explain|summar\w*|about)\b[^.?!]{0,40}\bmy\b[^.?!]{0,15}\b(?:policies|insurances)\b/i;
 const PREMIUM_FREQ_CLAIM = /\b(premiums?|polic(?:y|ies)|insurance)\b[^.?!]{0,60}\b(per (?:year|month|annum)|yearly|monthly|annual(?:ly)?|quarterly)\b[^.?!]{0,60}\b(others?|rest|remaining|and)\b/i;
 const PREPAY_VS_INVEST = /\bpre-?pay\w*\b[^.?!]{0,60}\b(or|vs\.?|versus|instead of|rather than|better than)\b[^.?!]{0,30}\binvest|\binvest\w*\b[^.?!]{0,60}\b(or|vs\.?|versus|instead of|rather than|better than)\b[^.?!]{0,30}\bpre-?pay/i;
 const PREMIUM_DUE = /\b(upcoming|next|due|when|pending|schedule)\b[^.?!]{0,40}\b(premiums?|insurance (?:payments?|renewals?))\b|\bpremiums?\b[^.?!]{0,25}\b(due|upcoming|next|schedule|dates?|calendar|this month|coming)\b/i;
@@ -81,7 +81,7 @@ export function buildExecutionPlan(intent: IntentResult, message: string, opts: 
     // "Remember that Aditya Birla is per year and the others are per month": the agent used to repeat its last answer.
     return [call("policy_details", { question: q }, "re-read the policies with the frequencies the user stated")];
   }
-  if (["document_question", "financial_analysis"].includes(intent.intent) && POLICY_DETAILS.test(q) && !/\b(underinsured|under-insured|enough cover|gap)\b/i.test(q)) {
+  if (["document_question", "financial_analysis"].includes(intent.intent) && (opts.attachmentCount ?? 0) === 0 && POLICY_DETAILS.test(q) && !/\b(underinsured|under-insured|enough cover|gap)\b/i.test(q)) {
     const plan = [call("policy_details", { question: q }, "every policy with records and quoted document terms")];
     if (/\b(document\w*|pdf|policy wording|terms|clauses?|benefits|exclusions?)\b/i.test(q) || intent.intent === "document_question") plan.push(call("rag_search", { query: q }, "search the user's policy documents"));
     return plan;

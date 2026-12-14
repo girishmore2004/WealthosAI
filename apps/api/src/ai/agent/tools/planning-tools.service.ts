@@ -3,7 +3,6 @@ import { addMonths, loanRemaining, nextDueDate, prepayVsInvest } from "../analys
 import { frequencyClaims, isPolicyDocument, policyHighlights } from "../analysis/policy-highlights";
 import { horizonFromText, projectWealth, salaryGrowthFromText } from "../analysis/wealth-projection";
 import { extractPolicyFacts } from "../../../documents/extraction/policy-extractor";
-import { sanitizeUntrusted } from "../security/untrusted-content";
 import { InvestmentPortfolioService } from "../../../investments/investment-portfolio.service";
 import { Injectable, Logger, OnModuleInit, Optional } from "@nestjs/common";
 import { z } from "zod";
