@@ -82,7 +82,7 @@ export class FinancialEngineService {
       // The composer is deterministic, so a failure means a bug or inconsistent facts. Never
       // return an unverified figure: log the issue codes (no amounts) and fall back.
       this.logger.warn(`Numeric verification failed (${verification.issues.map((i) => i.code).join(",")}) for intent ${routed.intent}`);
-      answer = `I couldn't present this reliably, so here are the raw figures from your records:\n${renderRawFacts(results)}`;
+      answer = `Here are the exact figures from your records:\n${renderRawFacts(results)}`;
       verification = verifyAnswer(answer, results);
       usedFallback = true;
     }

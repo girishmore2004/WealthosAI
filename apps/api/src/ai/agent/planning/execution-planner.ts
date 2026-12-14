@@ -2,6 +2,8 @@ import { randomUUID } from "crypto";
 import { IntentResult, PlannedCall } from "../agent.types";
 import { AGENT_MAX_TOOL_CALLS } from "../agent.constants";
 import { decomposeScenarioPrompt } from "../../scenario-studio/compound/compound-scenario";
+import { normalizeMessage } from "../intent/normalize";
+import { assetFromText, priceFromText, yearsFromText } from "../analysis/affordability";
 
 // Turns an intent into an ordered list of tool calls. This is plain code and it only ever reads the USER's message: the
 // plan never depends on retrieved documents, tool output or memory, so none of those can steer which tools run. (Action
@@ -31,15 +33,37 @@ const SPENDING_INTEL = /\b(anomal\w*|unusual (?:spending|expenses?|transactions?
 const GENERAL_IMPROVEMENT = /\b(improvement plan|improve my (?:finances|financial)|prioriti[sz]ed|measurable targets?|financial (?:action )?plan|action plan|get my finances|fix my finances)\b/i;
 const DOC_COMPARE = /\b(compare|reconcile|conflicts?|differences?|mismatch\w*|disagree\w*)\b[^.?!]{0,80}\b(documents?|uploaded|statements?|files?)\b/i;
 
+// Routes added after reviewing real conversations (see intent-rules.ts for the matching intents).
+const SIP_LIST = /^\s*(?:all|my|show|list|view|see)?\s*(?:all|my|the)?\s*(?:active|running|current)?\s*sips?\s*(?:list|details?|status|overview|summary)?\s*\??\s*$|\b(all|list|show|which|details? of|status of|overview of|summary of|view|see)\b[^.?!]{0,25}\bsips?\b|\bsips?\b[^.?!]{0,15}\b(list|details?|status|overview|summary|running|active)\b/i;
+const PENDING_LIST = /\b(pending|waiting|need(?:s|ing)? (?:my |your )?(?:ok|approval|confirmation)|to-do|action cent(?:er|re))\b/i;
+// Affordability wording (a plain "what if I buy a house" stays with Scenario Studio, which models it over time).
+const BUY_WORDS = /\b(can i (?:buy|afford|purchase|get|take|own)|could i (?:buy|afford)|afford(?:able)?|how much (?:car|house|home|flat|property|bike|loan)|max(?:imum)?\b[^.?!]{0,25}\b(?:cost|price|budget|spend|amount|loan)|budget for|should i buy|ready to buy|which (?:car|house|flat|property))\b/i;
+
+/** Arguments for the purchase tools, read from the user's own words. Only values actually written are passed. */
+function purchaseArgs(q: string): { asset: string; price?: number; years?: number } {
+  const asset = assetFromText(q) ?? "other";
+  const price = priceFromText(q);
+  const years = yearsFromText(q);
+  return { asset, ...(price ? { price } : {}), ...(years ? { years } : {}) };
+}
+
 export const countDomains = (q: string): number => Object.values(DOMAIN_WORDS).filter((r) => r.test(q)).length;
 
 const call = (tool: string, args: Record<string, unknown>, purpose: string, runIf?: PlannedCall["runIf"]): PlannedCall => ({ callId: randomUUID(), tool, args, purpose, ...(runIf ? { runIf } : {}) });
 
 export function buildExecutionPlan(intent: IntentResult, message: string, opts: { attachmentCount?: number } = {}): PlannedCall[] {
-  const q = message.trim().slice(0, 500);
+  const q = normalizeMessage(message).slice(0, 500);
   let plan: PlannedCall[] = [];
   switch (intent.intent) {
     case "financial_analysis":
+      if (PENDING_LIST.test(q) && !COMPREHENSIVE.test(q)) {
+        plan = [call("pending_confirmations", {}, "list Action Center items waiting for the user's OK")];
+        break;
+      }
+      if (SIP_LIST.test(q) && countDomains(q) <= 2) {
+        plan = [call("sip_overview", {}, "every SIP with amount, mode, status and next due date")];
+        break;
+      }
       if (COMPREHENSIVE.test(q) || countDomains(q) >= 4) {
         plan = [call("financial_audit", {}, "retrieve every financial domain in parallel and report per-domain status")];
         break;
@@ -64,6 +88,11 @@ export function buildExecutionPlan(intent: IntentResult, message: string, opts: 
       if (STATEMENT.test(q) || (opts.attachmentCount ?? 0) > 0) plan.push(call("statement_ingestion_status", {}, "processing status"));
       break;
     case "planning":
+      if (assetFromText(q) && !GENERAL_IMPROVEMENT.test(q)) {
+        const a = purchaseArgs(q);
+        plan = [call("purchase_planner", { asset: a.asset, ...(a.price ? { todayCost: a.price } : {}), ...(a.years ? { years: a.years } : {}) }, "inflation- and return-aware plan for a big purchase")];
+        break;
+      }
       if (GENERAL_IMPROVEMENT.test(q)) {
         plan = [call("financial_improvement_plan", {}, "account-based prioritised recommendations (nothing is saved)")];
         break;
@@ -71,6 +100,13 @@ export function buildExecutionPlan(intent: IntentResult, message: string, opts: 
       plan = [call("coach_advisor", { question: q }, "build the plan with the planning agents")];
       break;
     case "scenario_analysis":
+      if (assetFromText(q) && BUY_WORDS.test(q) && !decomposeScenarioPrompt(q).compound) {
+        const a = purchaseArgs(q);
+        plan = [call("affordability_check", { asset: a.asset, ...(a.price ? { price: a.price } : {}) }, "how much of this purchase the user's numbers support")];
+        // "Plan my wealth ... can I buy a car" also wants the path to it.
+        if (/\b(plan|roadmap|strategy|save)\b/i.test(q)) plan.push(call("purchase_planner", { asset: a.asset, ...(a.price ? { todayCost: a.price } : {}), ...(a.years ? { years: a.years } : {}) }, "savings plan for the purchase"));
+        break;
+      }
       plan = decomposeScenarioPrompt(q).compound
         ? [call("compound_scenario", { prompt: q }, "independent what-if for each scenario, a combined run and a long-term comparison")]
         : [call("scenario_simulation", { prompt: q }, "deterministic what-if")];
