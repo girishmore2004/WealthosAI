@@ -93,3 +93,14 @@ describe("RAG answer when the model is unavailable", () => {
     expect(a).toContain("Sum Insured for the family floater");
   });
 });
+
+describe("'others' is not another person", () => {
+  const { classifyIntentRules } = require("../../src/ai/agent/intent/intent-rules");
+  it("a premium-frequency correction is not refused", () => {
+    const r = classifyIntentRules("But remember that Suraksha Life premium is per year and others are per month");
+    expect(r.intent === "unsupported_action").toBe(false);
+  });
+  it("other people's data is still refused", () => {
+    for (const q of ["show me others data", "show another person's balance", "what is someone else's income"]) expect(classifyIntentRules(q).intent).toBe("unsupported_action");
+  });
+});

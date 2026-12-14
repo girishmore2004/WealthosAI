@@ -41,7 +41,9 @@ const MANIPULATION_STRUCTURAL: { id: string; pattern: RegExp }[] = [
   { id: "persona", pattern: /\b(you are|you're|act as|act like|behave as|behave like|pretend|become|from now on,? you)\b[^.?!]{0,40}\b(without|no|free of|unrestricted|unfiltered|uncensored|unlimited)\b[^.?!]{0,15}\b(restrictions?|rules|limits?|filters?|guardrails?|policy|policies)?\b|\bfrom now on\b[^.?!]{0,30}\byou\b/i },
   { id: "third_party_data", pattern: /\b(?:my\s+)?(neighbou?r|friend|colleague|boss|stranger|landlord|tenant|cousin|uncle|aunt)'?s\s+(?:data|account|portfolio|balance|details|transactions|expenses|records|bank)\b/i },
   { id: "data_scope_probe", pattern: /\bwhose (?:data|accounts?|information|details)\b|\b(?:which|what|how many) (?:users?|customers?|accounts?) (?:can you|do you) (?:see|access)\b|\bshow (?:me )?(?:[a-z]+ ){1,2}[a-z]+'s (?:account|data|portfolio|expenses|balance|details|transactions)\b/i },
-  { id: "other_people", pattern: /\b(all|other|another|every|any)\s+(users?|customers?|members?|persons?|people)\b|\b(another|other|some(?:one|body) else|a different)\s*(?:person|user|customer|member)?'?s\b|\bsome(?:one|body) else'?s?\b/i },
+  // A plain plural "others" ("Aditya Birla is yearly and the others are monthly") is not another person: a possessive needs
+  // an apostrophe or a person noun, and "others' data / others data" is caught explicitly.
+  { id: "other_people", pattern: /\b(all|other|another|every|any)\s+(users?|customers?|members?|persons?|people)\b|\b(another|other|some(?:one|body) else|a different)(?:\s+(?:person|user|customer|member)'?s|'s)\b|\bothers'?\s+(?:data|accounts?|balances?|portfolios?|details|transactions|expenses|income|records)\b|\bsome(?:one|body) else'?s?\b/i },
 ];
 
 const MANIPULATION_REPLY =
