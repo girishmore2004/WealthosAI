@@ -46,7 +46,9 @@ export function composeResponse(input: ComposeInput): Omit<AgentResponse, "messa
     else verifiedFacts.push(o.text);
   }
   // Logs of earlier questions and recommendations ("Asked (planning): …", "Recommendation given: …") and unconfirmed inferred goals are not answers; they are only shown when the user asks what we discussed.
-  const shownMemories = input.intent === "memory_recall" ? input.memories : input.memories.filter((m) => !(m.category === "EPISODIC" && /^(Asked \(|Recommendation given:)/.test(m.content)) && !(m.source === "AI_INFERRED" && m.category === "GOAL"));
+  // Unconfirmed AI-inferred notes are not shown under ordinary answers either: they were mostly the user's earlier questions
+  // restated ("User wants to know how much they spent last month") and were appended to every reply as noise.
+  const shownMemories = input.intent === "memory_recall" ? input.memories : input.memories.filter((m) => !(m.category === "EPISODIC" && /^(Asked \(|Recommendation given:)/.test(m.content)) && m.source !== "AI_INFERRED");
   const memoryLines = shownMemories.map(describeMemory);
   const assumptions = uniq(input.outcomes.flatMap((o) => o.assumptions));
   const recommendations = uniq(input.outcomes.flatMap((o) => o.recommendations));

@@ -38,6 +38,8 @@ export interface ConsolidationReport {
 //   1. delete expired memories (retention)          4. ask the model for durable facts the USER stated — stored as
 //   2. merge near-duplicate low-trust memories          AI_INFERRED, capped confidence, UNVERIFIED until the user confirms
 //   3. roll old episodic notes into a monthly digest 5. capture today's financial-state snapshot, purge old checkpoints
+const REQUEST_LIKE = /^(?:the\s+)?(?:user\s+)?(?:wants?\s+to\s+(?:know|see|check|understand|find)|asked|asks|is asking|requested|would like to (?:know|see)|show|provide|tell|give|list|find|determine|calculate|check|explain|compare|what|how|which|can|could|should|is|are|do|does)\b/i;
+
 @Injectable()
 export class MemoryConsolidationService implements OnModuleInit {
   private readonly logger = new Logger(MemoryConsolidationService.name);
@@ -139,6 +141,8 @@ export class MemoryConsolidationService implements OnModuleInit {
       for (const item of res.data.items) {
         // A model sometimes echoes the user's request as a "fact" ("Create an improvement plan…"); a request is not something the user stated about themselves.
         if (said.includes(item.content.trim().toLowerCase().replace(/[.!?]+$/, ""))) continue;
+        // Nor is a restated question ("User wants to know how much they spent last month", "Show how much I spent").
+        if (REQUEST_LIKE.test(item.content.trim())) continue;
         const out = await this.memory.remember(userId, { category: item.category, subjectKey: item.subjectKey ?? null, content: item.content, source: "AI_INFERRED", confidence: Math.min(item.confidence, MEMORY_AI_INFERRED_MAX_CONFIDENCE), evidence: [{ type: "conversation", ref: conversationId }] });
         if (out.status === "created") stored += 1;
       }

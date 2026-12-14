@@ -6,9 +6,22 @@ const intent = (i: IntentResult["intent"]): IntentResult => ({ intent: i, confid
 
 describe("deterministic execution planner", () => {
   it("answers financial questions with the engine, falling back to the coach", () => {
-    const p = buildExecutionPlan(intent("financial_analysis"), "How much did I spend on food?");
+    const p = buildExecutionPlan(intent("financial_analysis"), "How much did I spend this month?");
     expect(p.map((c) => c.tool)).toEqual(["financial_engine_answer", "coach_advisor"]);
     expect(p[1].runIf).toBe("previous_unhandled");
+  });
+  it("answers category and top-category questions from the expense rows first (live demo: 'food' got the month's total)", () => {
+    for (const q of ["How much did I spend on food?", "How much did I spend on food this month?", "What are my top 3 spending categories in the last 3 months?", "swiggy spend last month", "grocery expenses in november"]) {
+      const p = buildExecutionPlan(intent("financial_analysis"), q);
+      expect(p.map((c) => c.tool)).toEqual(["category_spending", "financial_engine_answer", "coach_advisor"]);
+      expect(p[1].runIf).toBe("previous_unhandled");
+      expect(p[2].runIf).toBe("previous_unhandled");
+    }
+  });
+  it("checks a priced small purchase against savings instead of an emergency-expense what-if", () => {
+    const p = buildExecutionPlan(intent("scenario_analysis"), "Can I afford a ₹60,000 phone next month?");
+    expect(p.map((c) => c.tool)).toEqual(["affordability_check"]);
+    expect(p[0].args).toEqual({ asset: "other", price: 60000 });
   });
   it("adds ml insights and history only when the user's wording asks for them", () => {
     const p = buildExecutionPlan(intent("financial_analysis"), "Any unusual spending and how has it changed over time?");
