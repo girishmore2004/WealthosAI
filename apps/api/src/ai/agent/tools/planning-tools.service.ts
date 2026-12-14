@@ -58,6 +58,10 @@ export const confirmPendingSchema = z
   .object({ items: z.array(z.object({ alertId: z.string().min(1).max(64), title: z.string().max(200), kind: z.string().max(40) }).strict()).min(1).max(25) })
   .strict();
 
+type CreateSipInput = z.infer<typeof createSipSchema>;
+type ConfirmPendingInput = z.infer<typeof confirmPendingSchema>;
+type PendingItem = ConfirmPendingInput["items"][number];
+
 /** Action Center items the agent may confirm in bulk. Money returned (RECEIVABLE) is excluded: "all paid" does not tell us how much came back. */
 const CONFIRMABLE = new Set(["SIP_INSTALMENT", "PREMIUM", "RECURRING", "GOAL_PLAN", "EMI"]);
 const VERB_FOR: Record<string, "PAID" | "CONFIRM"> = { SIP_INSTALMENT: "PAID", PREMIUM: "PAID", EMI: "PAID", RECURRING: "CONFIRM", GOAL_PLAN: "CONFIRM" };
@@ -151,8 +155,8 @@ export class PlanningToolsService implements OnModuleInit {
       description: "Starts (or changes the amount of) a SIP schedule on one of the user's existing holdings, in Ask-me mode by default.",
       risk: "HIGH",
       schema: createSipSchema,
-      summarize: (i) => `${i.isChange ? "Change" : "Start"} SIP in ${i.investmentName}: ${inr(i.amount)} ${i.frequency.toLowerCase()}`,
-      preview: (i) => [
+      summarize: (i: CreateSipInput) => `${i.isChange ? "Change" : "Start"} SIP in ${i.investmentName}: ${inr(i.amount)} ${i.frequency.toLowerCase()}`,
+      preview: (i: CreateSipInput) => [
         { label: "Holding", value: i.investmentName },
         { label: "Amount", value: inr(i.amount) },
         { label: "Frequency", value: i.frequency.toLowerCase() },
@@ -160,7 +164,7 @@ export class PlanningToolsService implements OnModuleInit {
         { label: "Starts", value: i.isChange ? `from ${today()} (earlier instalments unchanged)` : today() },
         { label: "Confirmation", value: "Ask me before recording each instalment" },
       ],
-      authorizeResources: async (ctx, input) => {
+      authorizeResources: async (ctx, input: CreateSipInput) => {
         const inv = await this.prisma.client.investment.findFirst({ where: { id: input.investmentId, userId: ctx.userId }, select: { id: true } });
         if (!inv) throw new ToolForbiddenError();
       },
@@ -190,10 +194,10 @@ export class PlanningToolsService implements OnModuleInit {
       description: "Confirms the exact Action Center items the user approved (SIP instalments, premiums, EMIs, recurring entries, goal contributions) as paid/done.",
       risk: "HIGH",
       schema: confirmPendingSchema,
-      summarize: (i) => `Mark ${i.items.length} pending item${i.items.length === 1 ? "" : "s"} as paid/done`,
-      preview: (i) => i.items.slice(0, 12).map((x, n) => ({ label: `${n + 1}. ${KIND_LABEL[x.kind] ?? "Item"}`, value: x.title })),
-      authorizeResources: async (ctx, input) => {
-        const ids = input.items.map((x) => x.alertId);
+      summarize: (i: ConfirmPendingInput) => `Mark ${i.items.length} pending item${i.items.length === 1 ? "" : "s"} as paid/done`,
+      preview: (i: ConfirmPendingInput) => i.items.slice(0, 12).map((x: PendingItem, n: number) => ({ label: `${n + 1}. ${KIND_LABEL[x.kind] ?? "Item"}`, value: x.title })),
+      authorizeResources: async (ctx, input: ConfirmPendingInput) => {
+        const ids = input.items.map((x: PendingItem) => x.alertId);
         const owned = await this.prisma.client.alert.count({ where: { id: { in: ids }, userId: ctx.userId } });
         if (owned !== new Set(ids).size) throw new ToolForbiddenError();
       },
