@@ -134,7 +134,12 @@ function composeBase(routed: RoutedIntent, tools: ToolResult[]): string {
       const inv = tool(tools, "getInvestmentSummary");
       return (
         `Your investments are currently worth ${m(inv, "investmentValue")}. You have contributed ${m(inv, "lifetimeContributions")} in total and withdrawn ${m(inv, "lifetimeWithdrawals")}; ` +
-        `${m(inv, "monthContributions")} went in this month${inv?.facts.yearContributions ? ` and ${m(inv, "yearContributions")} so far in the current calendar year` : ""}.` + dataHealthNote(tools, INVEST_CODES)
+        // "in the current calendar month", not "this month": the investment facts are LIFETIME-period, and the verifier
+        // (correctly) rejects "this month" wording without monthly facts. That mismatch failed EVERY investment answer and
+        // showed the raw-figures fallback instead.
+        `${m(inv, "monthContributions")} went in during the current calendar month${inv?.facts.yearContributions ? ` and ${m(inv, "yearContributions")} so far in the current calendar year` : ""}.` +
+        (inv?.facts.plannedMonthlyContribution && inv.facts.plannedMonthlyContribution.value !== "0.00" ? ` Your active SIP schedules plan ${m(inv, "plannedMonthlyContribution")} a month.` : "") +
+        dataHealthNote(tools, INVEST_CODES)
       );
     }
 
@@ -229,12 +234,18 @@ function composeBase(routed: RoutedIntent, tools: ToolResult[]): string {
 }
 
 /** Plain, always-verifiable rendering of the raw facts, used when verification fails. */
+/** "lifetimeContributions" -> "Lifetime contributions". Readable labels for the plain-figures fallback. */
+export function humanizeFactKey(key: string): string {
+  const spaced = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/_/g, " ").toLowerCase();
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
 export function renderRawFacts(tools: ToolResult[]): string {
   const lines: string[] = [];
   for (const t of tools) {
     for (const [k, v] of Object.entries(t.facts)) {
       const shown = v.kind === "MONEY" ? formatINR(v.value) : v.kind === "RATIO" ? pct(v.value) : v.value;
-      lines.push(`${k}: ${shown}`);
+      lines.push(`• ${humanizeFactKey(k)}: ${shown}`);
     }
   }
   return lines.join("\n");

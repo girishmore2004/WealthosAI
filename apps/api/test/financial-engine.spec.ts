@@ -255,7 +255,7 @@ describe("FinancialEngineService", () => {
     tools.getNetWorth.mockResolvedValue(bad);
     const res = await new FinancialEngineService(tools as never).ask("user-1", "What is my current net worth?");
     expect(res.usedFallback).toBe(true);
-    expect(res.answer).toMatch(/couldn't present this reliably/);
+    expect(res.answer).toMatch(/exact figures from your records/);
   });
 
   it("reports when the data-health scan could not run instead of hiding it", async () => {
@@ -263,5 +263,28 @@ describe("FinancialEngineService", () => {
     tools.getDataHealth.mockRejectedValue(new Error("db"));
     const res = await new FinancialEngineService(tools as never).ask("user-1", "How much did I invest this month?");
     expect(res.answer).toMatch(/data-health check/);
+  });
+});
+
+describe("investment answer (live regression: every investment question fell back to raw figures)", () => {
+  const inv = (): ToolResult => ({
+    ...base, tool: "getInvestmentSummary", period: "LIFETIME",
+    facts: {
+      investmentValue: money("3248062.00"), lifetimeContributions: money("2648500.00"), lifetimeWithdrawals: money("1277999.00"),
+      monthContributions: money("0.00"), yearContributions: money("532500.00"), plannedMonthlyContribution: money("35500.00"),
+    },
+  });
+  it("words a LIFETIME investment summary so it passes numeric verification", () => {
+    const text = composeAnswer({ intent: "INVESTMENT_ANALYSIS" } as never, [inv()]);
+    expect(verifyAnswer(text, [inv()]).passed).toBe(true);
+    expect(text).toContain("₹32,48,062");
+    expect(text).toContain("₹35,500 a month");
+    expect(text).not.toMatch(/\bthis month\b/);
+  });
+  it("labels the plain-figures fallback in words, not code keys", async () => {
+    const { renderRawFacts } = await import("../src/ai/financial-engine/answer-composer");
+    const out = renderRawFacts([inv()]);
+    expect(out).toContain("Lifetime contributions: ₹26,48,500");
+    expect(out).not.toContain("lifetimeContributions");
   });
 });

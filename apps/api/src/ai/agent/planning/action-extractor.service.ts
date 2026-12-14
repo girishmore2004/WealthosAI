@@ -6,6 +6,7 @@ import { stripForbiddenArgs } from "../security/untrusted-content";
 import { ToolRegistryService } from "../tools/tool-registry.service";
 import { createGoalSchema, createPlanSchema, createTaskSchema, updateGoalSchema } from "../tools/builtin-tools.service";
 import { MoneyActionToolsService, isMoneyActionTool } from "../tools/money-action-tools.service";
+import { PlanningToolsService } from "../tools/planning-tools.service";
 
 /** Models routinely return null for fields the user never mentioned. Accept null for every field, then drop the nulls so the strict tool schema sees them as absent (and asks the user) instead of the whole extraction failing validation. */
 export function nullTolerant(schema: z.ZodObject<z.ZodRawShape>): z.ZodObject<z.ZodRawShape> {
@@ -40,7 +41,7 @@ export function inferGoalType(message: string): string | null {
   return hits.length === 1 ? hits[0] : null;
 }
 
-export type ActionTool = "create_goal" | "update_goal" | "create_plan" | "create_task" | "add_expense" | "record_sip_payment" | "record_premium_payment" | "record_money_returned";
+export type ActionTool = "create_goal" | "update_goal" | "create_plan" | "create_task" | "add_expense" | "record_sip_payment" | "record_premium_payment" | "record_money_returned" | "create_sip" | "confirm_pending_items";
 
 export type PreparedAction = { ok: true; tool: ActionTool; input: Record<string, unknown> } | { ok: false; tool: ActionTool; question: string };
 
@@ -69,6 +70,7 @@ export class ActionExtractorService {
     private prisma: PrismaService,
     private registry: ToolRegistryService,
     @Optional() private moneyActions?: MoneyActionToolsService,
+    @Optional() private planningTools?: PlanningToolsService,
   ) {}
 
   async prepare(userId: string, tool: ActionTool, message: string): Promise<PreparedAction> {
@@ -78,6 +80,13 @@ export class ActionExtractorService {
       if (!prepared.ok) return prepared;
       const checked = this.registry.validate(tool, prepared.input);
       return checked.ok ? { ok: true, tool, input: checked.input as Record<string, unknown> } : { ok: false, tool, question: "I couldn't read all the details. Nothing has been recorded." };
+    }
+    if (tool === "create_sip" || tool === "confirm_pending_items") {
+      if (!this.planningTools) return { ok: false, tool, question: "I can't do that from here right now. Please use the Investments page or the Action Center." };
+      const prepared = await this.planningTools.prepare(userId, tool, message);
+      if (!prepared.ok) return prepared;
+      const checked = this.registry.validate(tool, prepared.input);
+      return checked.ok ? { ok: true, tool, input: checked.input as Record<string, unknown> } : { ok: false, tool, question: "I couldn't read all the details. Nothing has been changed." };
     }
     if (tool === "create_task") return this.prepareTask(tool, message);
     if (tool === "create_plan") {

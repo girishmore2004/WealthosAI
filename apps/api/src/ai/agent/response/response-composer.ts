@@ -5,7 +5,7 @@ import { AgentIntent, AgentResponse, AgentAnswerType, ApprovalRequirement, Calcu
 // is a verified fact, what a document says, what is a calculated estimate, what was said in earlier conversations,
 // what is assumed and what is merely recommended. It also never adds a number of its own.
 
-const ESTIMATE_TOOLS = new Set(["scenario_simulation", "ml_insights", "financial_calculator"]);
+const ESTIMATE_TOOLS = new Set(["scenario_simulation", "ml_insights", "financial_calculator", "affordability_check", "purchase_planner", "compound_scenario"]);
 const DOCUMENT_TOOLS = new Set(["rag_search"]);
 
 export interface ComposeInput {
@@ -99,7 +99,7 @@ export function composeResponse(input: ComposeInput): Omit<AgentResponse, "messa
   };
 }
 
-const ACTION_TOOLS = new Set(["create_goal", "update_goal", "create_plan", "create_task", "process_document"]);
+const ACTION_TOOLS = new Set(["create_goal", "update_goal", "create_plan", "create_task", "process_document", "add_expense", "record_sip_payment", "record_premium_payment", "record_money_returned", "create_sip", "confirm_pending_items"]);
 
 function sectioned(s: { verifiedFacts: string[]; documentEvidence: string[]; estimates: string[]; memoryLines: string[]; assumptions: string[]; recommendations: string[] }): string {
   const blocks: [string, string[]][] = [

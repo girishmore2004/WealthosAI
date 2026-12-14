@@ -78,9 +78,20 @@ const SUGGESTIONS = [
       "Search my uploaded financial documents for important information about my accounts, loans, insurance and investments. Cite the sources you find.",
   },
   {
-    title: "Review my statements",
-    prompt:
-      "Check the status of my uploaded bank statements and tell me whether any transactions need review.",
+    title: "What can I afford?",
+    prompt: "How much car can I afford right now without hurting my savings?",
+  },
+  {
+    title: "Plan a big purchase",
+    prompt: "Make a detailed plan to buy a house in 7 years.",
+  },
+  {
+    title: "Review my SIPs",
+    prompt: "Show all my SIPs with their status and next due dates.",
+  },
+  {
+    title: "Clear my to-do",
+    prompt: "What payments are waiting for my OK?",
   },
 ];
 
@@ -576,6 +587,8 @@ export default function AiAgentPage() {
                   {turn.role === "ASSISTANT" && turn.result && (
                     <AgentResultDetails
                       result={turn.result}
+                      onFollowUp={(text) => void sendMessage(text)}
+                      followUpDisabled={sending}
                       onDecision={decide}
                       busyApproval={busyApproval}
                     />
@@ -703,6 +716,10 @@ export default function AiAgentPage() {
               <Capability label="Spending and ML insights" />
               <Capability label="Statement processing status" />
               <Capability label="Tasks and approved actions" />
+              <Capability label="Affordability: how much car or house you can buy" />
+              <Capability label="Inflation-aware purchase plans (house, car)" />
+              <Capability label="SIP overview, start or change a SIP (with your approval)" />
+              <Capability label="Approve everything waiting in your to-do (with your approval)" />
               <Capability label="Record expenses, SIPs, premiums and money returned (with your approval)" />
               <Capability label="Personalized memory" />
             </ul>
@@ -786,8 +803,12 @@ function AgentResultDetails({
   result,
   onDecision,
   busyApproval,
+  onFollowUp,
+  followUpDisabled = false,
 }: {
   result: AgentResponseDTO;
+  onFollowUp?: (text: string) => void;
+  followUpDisabled?: boolean;
   onDecision: (
     approval: AgentApprovalDTO,
     decision: "approve" | "reject"
@@ -986,14 +1007,26 @@ function AgentResultDetails({
 
       {followUps.length > 0 && (
         <div className="flex flex-wrap gap-2">
-          {followUps.slice(0, 4).map((followUp, index) => (
-            <span
-              key={`${followUp}-${index}`}
-              className="rounded-full border border-line px-2.5 py-1 text-[11px] text-ink-faint"
-            >
-              {followUp}
-            </span>
-          ))}
+          {followUps.slice(0, 4).map((followUp, index) =>
+            onFollowUp ? (
+              <button
+                key={`${followUp}-${index}`}
+                type="button"
+                onClick={() => onFollowUp(followUp)}
+                disabled={followUpDisabled}
+                className="rounded-full border border-line px-2.5 py-1 text-[11px] text-ink-soft transition-colors hover:border-marigold-500 hover:text-ink disabled:opacity-50"
+              >
+                {followUp}
+              </button>
+            ) : (
+              <span
+                key={`${followUp}-${index}`}
+                className="rounded-full border border-line px-2.5 py-1 text-[11px] text-ink-faint"
+              >
+                {followUp}
+              </span>
+            )
+          )}
         </div>
       )}
     </div>

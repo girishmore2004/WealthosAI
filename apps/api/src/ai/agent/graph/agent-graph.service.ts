@@ -215,9 +215,9 @@ export class AgentGraphService implements OnModuleInit {
   // 5-6. CREATE EXECUTION PLAN (+ answer simple questions / stop on refusals and clarifications).
   private async createPlan(s: AgentGraphState): Promise<Partial<AgentGraphState>> {
     const intent = s.intent!;
-    if (intent.intent === "unsupported_action") return { override: { text: REFUSAL, answerType: "refusal" } };
-    if (intent.intent === "clarification") return { override: { text: CLARIFY, answerType: "clarification" } };
-    if (intent.intent === "simple_question") return this.answerSimple(s);
+    if (intent.intent === "unsupported_action") return { override: { text: intent.reply ?? REFUSAL, answerType: "refusal" } };
+    if (intent.intent === "clarification") return { override: { text: intent.reply ?? CLARIFY, answerType: "clarification" } };
+    if (intent.intent === "simple_question") return intent.reply ? { override: { text: intent.reply, answerType: "answer" } } : this.answerSimple(s);
     if (intent.intent === "memory_recall" && s.memories.length === 0 && buildExecutionPlan(intent, s.question).length === 0) {
       return { override: { text: "I don't have anything saved about that yet. Tell me what you'd like me to remember and I'll keep it.", answerType: "answer" } };
     }
@@ -394,7 +394,10 @@ export class AgentGraphService implements OnModuleInit {
       verification: { passed: true, issues: [] },
       extraWarnings: [...s.warnings, ...aggregateNotes],
     });
-    const sources = [s.message, ...s.memories.map(describeMemory), ...s.memories.map((m) => m.createdAt)];
+    // Approval cards are built by code from schema-validated inputs and shown back verbatim for an explicit Approve, so their
+    // own figures (amounts, dates, item titles) are legitimate sources for the sentence that presents them.
+    const proposalText = [...s.proposed, ...(s.pendingApproval ? [s.pendingApproval] : [])].map((p) => `${p.summary} ${(p.preview ?? []).map((x) => `${x.label} ${x.value}`).join(" ")}`);
+    const sources = [s.message, ...s.memories.map(describeMemory), ...s.memories.map((m) => m.createdAt), ...proposalText];
     const verification = base.answerType === "refusal" || base.answerType === "clarification" ? { passed: true, issues: [] } : verifyAgentText(this.numeric, base.response, s.toolOutcomes, sources);
     if (verification.passed) return { response: { ...base, verification }, verification };
     // Unverifiable number somewhere in the text: fall back to the tools' own verified wording only, and say so.

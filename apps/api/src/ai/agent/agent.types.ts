@@ -38,8 +38,10 @@ export interface IntentResult {
   /** Why this intent was chosen — kept for observability, never shown as a claim about the user's data. */
   reasons: string[];
   /** Tool the user is asking to run, for action_request. */
-  actionTool?: "create_goal" | "update_goal" | "create_plan" | "create_task" | "add_expense" | "record_sip_payment" | "record_premium_payment" | "record_money_returned";
+  actionTool?: "create_goal" | "update_goal" | "create_plan" | "create_task" | "add_expense" | "record_sip_payment" | "record_premium_payment" | "record_money_returned" | "create_sip" | "confirm_pending_items";
   source: "rules" | "model" | "default";
+  /** A rule-written reply for refusals and clarifications that need a specific explanation (e.g. "attach the image first"). */
+  reply?: string;
 }
 
 export interface PlannedCall {
