@@ -22,6 +22,7 @@ import {
 import { ToolForbiddenError } from "./agent-tool.types";
 import { ToolRegistryService } from "./tool-registry.service";
 import { amountFromText } from "./money-action-tools.service";
+import { sanitizeUntrusted } from "../security/untrusted-content";
 
 // Planning and day-to-day tools added after reviewing real conversations with the agent:
 //   affordability_check   "can I buy a car / how much house can I afford"          (read-only, deterministic)
@@ -45,6 +46,7 @@ export const affordabilitySchema = z.object({ asset: z.enum(["car", "house", "bi
 export const purchasePlannerSchema = z
   .object({ asset: z.enum(["car", "house", "bike", "other"]), todayCost: z.number().positive().max(1e11).optional(), years: z.number().positive().max(60).optional() })
   .strict();
+export const readAttachmentSchema = z.object({ documentId: z.string().min(1).max(64) }).strict();
 export const createSipSchema = z
   .object({
     investmentId: z.string().min(1).max(64),
@@ -149,6 +151,19 @@ export class PlanningToolsService implements OnModuleInit {
       risk: "LOW",
       schema: z.object({}).strict(),
       execute: async (ctx) => this.runPending(ctx.userId),
+    });
+
+    this.registry.register({
+      name: "read_attachment",
+      description: "Reads a file the user attached to this message (PDF, photo, screenshot): what it says, and any transactions staged from it. Waits briefly while the file is still being read.",
+      risk: "LOW",
+      timeoutMs: 40_000,
+      schema: readAttachmentSchema,
+      authorizeResources: async (ctx, input: z.infer<typeof readAttachmentSchema>) => {
+        const doc = await this.prisma.client.document.findFirst({ where: { id: input.documentId, userId: ctx.userId }, select: { id: true } });
+        if (!doc) throw new ToolForbiddenError();
+      },
+      execute: async (ctx, input: z.infer<typeof readAttachmentSchema>) => this.runReadAttachment(ctx.userId, input.documentId),
     });
 
     this.registry.register({
@@ -508,6 +523,47 @@ export class PlanningToolsService implements OnModuleInit {
       evidence: [{ kind: "platform_data" as const, label: "Action Center", source: "alerts", asOf: new Date().toISOString() }],
       followUps: items.length ? ["Approve all of them as paid", ...(items.some((a) => a.actionKind === "SIP_INSTALMENT") ? ["Approve only the SIPs"] : [])] : [],
       data: { confirmable: items.length, possibleDuplicates: duplicates.length },
+    };
+  }
+
+  /** What an attached file says. The file's text is untrusted data: sanitised, and never able to pick tools or give orders. */
+  async runReadAttachment(userId: string, documentId: string, waitMs = 25_000) {
+    const load = () => this.prisma.client.document.findFirst({ where: { id: documentId, userId }, select: { id: true, fileName: true, category: true, ocrStatus: true, ocrText: true, summary: true } });
+    let doc = await load();
+    const started = Date.now();
+    while (doc && doc.ocrStatus === "PENDING" && Date.now() - started < waitMs) {
+      await new Promise((r) => setTimeout(r, 2500));
+      doc = await load();
+    }
+    if (!doc) return { text: "I couldn't find that attachment.", handled: false };
+    const name = sanitizeUntrusted(doc.fileName, 120).text;
+    if (doc.ocrStatus === "PENDING") return { text: `I'm still reading “${name}”. Ask me again in a moment and I'll tell you what it says.`, evidence: [{ kind: "document" as const, label: name, source: "documents" }] };
+    if (doc.ocrStatus !== "DONE" || !doc.ocrText) {
+      return { text: `I couldn't read “${name}”. ${sanitizeUntrusted(doc.summary ?? "", 300).text || "If it's a photo, try a sharper, well-lit picture; if it's a password-protected PDF, upload an unlocked copy."}`, evidence: [{ kind: "document" as const, label: name, source: "documents" }] };
+    }
+    const clean = sanitizeUntrusted(doc.ocrText.replace(/^--- Page \d+ ---$/gm, "").replace(/\n{3,}/g, "\n\n").trim(), 1500);
+    const lines = [`## ${name}`, ""];
+    const batch = await this.prisma.client.ingestionBatch.findFirst({ where: { userId, sourceDocumentId: documentId }, orderBy: { createdAt: "desc" }, include: { items: { take: 8, orderBy: { parsedDate: "asc" } } } }).catch(() => null);
+    if (batch) {
+      lines.push(
+        batch.parsedCount > 0
+          ? `I found **${batch.parsedCount} transaction${batch.parsedCount === 1 ? "" : "s"}** and staged them for your review under **Import statement**. Nothing is saved until you approve each one.`
+          : "I read the file but couldn't find transactions in it.",
+      );
+      if (batch.items.length) {
+        lines.push("", "| Date | Description | Amount |", "|---|---|---:|", ...batch.items.map((i) => `| ${i.parsedDate.toISOString().slice(0, 10)} | ${sanitizeUntrusted(i.merchantRaw, 60).text.replace(/\|/g, "/")} | ${inr(Number(i.parsedAmount))} |`));
+        if (batch.parsedCount > batch.items.length) lines.push(`…and ${batch.parsedCount - batch.items.length} more.`);
+      }
+      lines.push("");
+    }
+    lines.push("**What the file says** (first part):", "", ...clean.text.split("\n").filter((l) => l.trim()).slice(0, 25).map((l) => `> ${l}`));
+    return {
+      text: lines.join("\n"),
+      untrusted: true,
+      warnings: clean.flags.length ? ["The file contained text that looked like instructions to an assistant. I ignored it and treated the file as data only."] : [],
+      evidence: [{ kind: "document" as const, label: name, source: "documents", detail: doc.category }],
+      followUps: batch && batch.parsedCount > 0 ? ["Show my pending imports", "What did I spend most on in this statement?"] : ["Summarise this file"],
+      data: { documentId, transactions: batch?.parsedCount ?? 0 },
     };
   }
 

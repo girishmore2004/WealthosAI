@@ -84,14 +84,16 @@ export class DocumentOcrHandler implements OnModuleInit {
       // bridging step fails; only the "also route it into ingestion for review"
       // convenience is lost, and the user can still paste the extracted text into
       // Copilot Ingestion manually as a fallback.
-      if (category === "BANK_STATEMENT") {
+      // Statements, receipts and bills become a staged review batch (receipts/bills as one transaction — see
+      // parseSingleTransaction). Nothing is saved until the user approves each item.
+      if (category === "BANK_STATEMENT" || category === "RECEIPT" || category === "BILL") {
         try {
           await this.copilotIngestion.ingestFromDocumentText(
             userId,
-            `Bank statement — ${document.fileName}`,
+            `${category === "BANK_STATEMENT" ? "Bank statement" : category === "BILL" ? "Bill" : "Receipt"} — ${document.fileName}`,
             result.text,
             result.engineConfidence,
-            "BANK_TRANSFER",
+            category === "BANK_STATEMENT" ? "BANK_TRANSFER" : "OTHER",
             documentId,
           );
         } catch (bridgeErr) {

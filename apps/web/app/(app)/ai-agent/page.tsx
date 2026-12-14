@@ -95,6 +95,15 @@ const SUGGESTIONS = [
   },
 ];
 
+/** Which pipeline a chat attachment goes to, from its file name. Statements and receipts are staged for review (nothing is
+ * saved until approved); anything else is only read and made searchable. */
+function attachmentCategory(fileName: string): "BANK_STATEMENT" | "RECEIPT" | "OTHER" {
+  const n = fileName.toLowerCase();
+  if (/statement|stmt|e-?stmt|passbook|acct|account|bank|txn|transactions?|ledger|hdfc|sbi|icici|axis|kotak|idfc|indusind|yes ?bank|pnb|canara|baroda|bob|federal|rbl|au ?bank|credit ?card|card ?statement/.test(n)) return "BANK_STATEMENT";
+  if (/receipt|bill|invoice|upi|gpay|google ?pay|phonepe|paytm|payment|order|swiggy|zomato|amazon|flipkart/.test(n)) return "RECEIPT";
+  return "OTHER";
+}
+
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
 
@@ -253,7 +262,7 @@ export default function AiAgentPage() {
     setUploading(true);
     setError(null);
     try {
-      const doc = await api.documents.upload(file, { category: /statement/i.test(file.name) ? "BANK_STATEMENT" : "OTHER", tags: "ai-agent" });
+      const doc = await api.documents.upload(file, { category: attachmentCategory(file.name), tags: "ai-agent" });
       setAttachment({ id: doc.id, name: file.name });
     } catch (err) {
       setError(errorMessage(err));
@@ -1087,6 +1096,59 @@ function StatementImportWorkspace({
 
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // File import (PDF / photo / screenshot) runs through the document pipeline: text layer or OCR, then the same
+  // statement reader, then a staged batch for review. Nothing is saved until each item is approved.
+  const [fileKind, setFileKind] = useState<"BANK_STATEMENT" | "RECEIPT">("BANK_STATEMENT");
+  const [uploading, setUploading] = useState(false);
+  const [uploadNote, setUploadNote] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const importFile = async (file: File) => {
+    const okType = /\.(pdf|png|jpe?g|webp)$/i.test(file.name) || /^(application\/pdf|image\/(png|jpeg|webp))$/.test(file.type);
+    if (!okType) {
+      setError("Upload a PDF, PNG, JPG or WEBP file.");
+      return;
+    }
+    if (file.size > 25 * 1024 * 1024) {
+      setError("That file is larger than 25 MB. Upload a smaller PDF or a single page.");
+      return;
+    }
+    setError(null);
+    setUploading(true);
+    const startedAt = Date.now();
+    setUploadNote(`Reading “${file.name}”… this usually takes under a minute.`);
+    try {
+      const doc = await api.documents.upload(file, { category: fileKind, tags: "statement-import" });
+      for (let attempt = 0; attempt < 36; attempt++) {
+        await new Promise((r) => setTimeout(r, 5000));
+        const rows = await api.copilotIngestion.listBatches().catch(() => null);
+        if (rows) setBatches(rows);
+        const batch = rows?.find((b) => b.sourceLabel.endsWith(`— ${file.name}`) && new Date(b.createdAt).getTime() >= startedAt - 60_000);
+        if (batch) {
+          await loadBatch(batch.id);
+          setUploadNote(
+            batch.parsedCount > 0
+              ? `Found ${batch.parsedCount} transaction${batch.parsedCount === 1 ? "" : "s"} in “${file.name}”. Review them below; nothing is saved until you approve.`
+              : `I couldn't find any transactions in “${file.name}”. Try the PDF downloaded from your bank, or a sharper, larger screenshot.`,
+          );
+          return;
+        }
+        const docs = await api.documents.list(fileKind).catch(() => null);
+        const current = docs?.find((d) => d.id === doc.id);
+        if (current && current.ocrStatus !== "PENDING" && current.ocrStatus !== "DONE") {
+          setUploadNote(current.summary ?? "This file couldn't be read. If it is password-protected, upload an unlocked copy.");
+          return;
+        }
+      }
+      setUploadNote("Still reading the file. It will appear under Previous imports when it's ready.");
+    } catch (err) {
+      setError(errorMessage(err));
+      setUploadNote(null);
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -1191,7 +1253,7 @@ function StatementImportWorkspace({
           </h2>
 
           <p className="mt-1 max-w-2xl text-sm text-ink-soft">
-            Paste bank or card statement text. Copilot extracts
+            Upload a statement PDF, a photo or screenshot, or a receipt, or paste statement text. Copilot extracts
             transaction suggestions, flags possible duplicates and
             unusual amounts, and stages them for your review. Nothing
             enters your expense ledger until you approve it.
@@ -1205,6 +1267,52 @@ function StatementImportWorkspace({
         >
           Close
         </button>
+      </div>
+
+      <div className="rounded-xl border border-dashed border-line p-3 sm:p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="segmented text-xs" role="radiogroup" aria-label="What are you uploading?">
+            {([["BANK_STATEMENT", "Bank / card statement"], ["RECEIPT", "Receipt or bill"]] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={fileKind === value}
+                onClick={() => setFileKind(value)}
+                className={`rounded-md px-3 py-1.5 ${fileKind === value ? "bg-ink text-paper" : "text-ink-soft hover:text-ink"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void importFile(file);
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploading}
+            className="rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-paper disabled:opacity-40"
+          >
+            {uploading ? "Reading file…" : "Upload PDF or image"}
+          </button>
+        </div>
+        <p className="mt-2 text-[11px] text-ink-faint">
+          PDF (digital or scanned), JPG, PNG or WEBP up to 25 MB. Money coming in (salary, refunds, interest) is left out automatically.
+          Password-protected PDFs need an unlocked copy.
+        </p>
+        {uploadNote && (
+          <p role="status" className="mt-2 rounded-lg bg-surface-muted p-2.5 text-xs text-ink-soft">
+            {uploadNote}
+          </p>
+        )}
       </div>
 
       <form onSubmit={createBatch} className="space-y-3">
@@ -1256,7 +1364,7 @@ function StatementImportWorkspace({
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-[11px] text-ink-faint">
-            10–20,000 characters · Text import only
+            10–20,000 characters · or upload a file above
           </p>
 
           <button
@@ -1330,6 +1438,11 @@ function StatementImportWorkspace({
                 {activeBatch.parsedCount} parsed ·{" "}
                 {activeBatch.unparsedCount} unparsed
               </p>
+              {activeBatch.parsedCount === 0 && (
+                <p className="mt-1 text-xs text-warn">
+                  No transactions were found. For best results use the PDF downloaded from your bank, or a sharp screenshot where the text is easy to read.
+                </p>
+              )}
             </div>
 
             <span className="rounded-full bg-surface-muted px-2.5 py-1 text-[11px] text-ink-soft">

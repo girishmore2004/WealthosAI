@@ -229,7 +229,14 @@ export class AgentGraphService implements OnModuleInit {
       const call: PlannedCall = { callId: randomUUID(), tool: prepared.tool, args: prepared.input, purpose: "user-requested action" };
       return { plan: [call] };
     }
-    return { plan: buildExecutionPlan(intent, s.question, { attachmentCount: s.attachmentIds.length }).slice(0, AGENT_MAX_TOOL_CALLS) };
+    const plan = buildExecutionPlan(intent, s.question, { attachmentCount: s.attachmentIds.length });
+    // A question about the file just attached is answered from THAT file first (read directly, waiting briefly while it is
+    // still being read), before the search index, which only catches up after processing.
+    const attachmentCalls: PlannedCall[] =
+      intent.intent === "document_question" && this.registry.get("read_attachment")
+        ? s.attachmentIds.slice(0, 2).map((documentId) => ({ callId: randomUUID(), tool: "read_attachment", args: { documentId }, purpose: "read the attached file" }))
+        : [];
+    return { plan: [...attachmentCalls, ...plan].slice(0, AGENT_MAX_TOOL_CALLS) };
   }
 
   /** General finance knowledge only; the model sees no user data, and any sentence carrying a number that is not in the user's

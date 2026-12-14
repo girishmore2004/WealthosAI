@@ -1,0 +1,12 @@
+Payment Successful
+
+%450
+Paid to Swiggy
+swiggy@icici
+
+14 Dec 2026, 1:32 pm
+
+UPI transaction ID
+434512345678
+
+From: Demo Bank XXXX4821
