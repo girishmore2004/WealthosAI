@@ -88,6 +88,15 @@ export class CategorySuggestionService {
     const globalCandidate: RankingCandidate | null =
       globalStat && globalMatch ? { categoryId: globalMatch.id, categoryName: globalMatch.name, confidence: globalStat.confidence } : null;
 
+    // Well-known merchants (Swiggy/Zomato -> food, Uber/petrol -> transport, Netflix -> entertainment, DMart -> groceries…):
+    // with no personal memory for the merchant, the known category is used straight away, WITHOUT an AI call. In live demo
+    // tests the AI put Swiggy/Zomato under "Utilities" from raw UPI narrations, and its per-line calls made a 12-line
+    // statement take ~20 s. Personal memory (what this user approved before) is checked first and always wins.
+    if (!memoryCandidate) {
+      const known = ruleBasedCategorySuggestion(merchantNormalized, categories);
+      if (known) return { ...known, confidence: Math.max(known.confidence, 0.75), source: "rule_based_fallback", memorySampleSize: 0 };
+    }
+
     let aiCandidate: RankingCandidate | null = null;
     let aiUnavailable = false;
     try {
@@ -106,17 +115,6 @@ export class CategorySuggestionService {
         aiUnavailable = true;
       } else {
         throw err;
-      }
-    }
-
-    // Well-known merchants (Swiggy/Zomato -> food, Uber/petrol -> transport, Netflix -> entertainment, DMart -> groceries…)
-    // were only used when the AI was down. In a live demo test the AI put Swiggy and Zomato under "Utilities" (it saw a
-    // raw UPI narration). With no personal memory for the merchant, a matching known-merchant rule now beats an AI guess
-    // that disagrees with it unless the AI is very sure. Personal memory (what this user approved before) always wins.
-    if (!memoryCandidate) {
-      const known = ruleBasedCategorySuggestion(merchantNormalized, categories);
-      if (known && (!aiCandidate || (aiCandidate.categoryId !== known.categoryId && aiCandidate.confidence < 0.85))) {
-        return { ...known, confidence: Math.max(known.confidence, 0.75), source: "rule_based_fallback", memorySampleSize: 0 };
       }
     }
 

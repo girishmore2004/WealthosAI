@@ -257,6 +257,9 @@ export class ReconciliationService {
   private static readonly SCHEDULE_NAME_GENERIC = new Set([
     ...ReconciliationService.GENERIC_NAME_WORDS, "fund", "sip", "direct", "growth", "plan", "regular", "mutual", "scheme",
     "insurance", "life", "general", "health", "company", "finance", "housing", "auto", "loan",
+    // Fund-style words shared by many funds ("Axis Bluechip" must not match "Direct Equity - Blue-chip Basket").
+    "equity", "basket", "blue", "chip", "bluechip", "large", "mid", "small", "cap", "index", "value", "tax", "saver", "hybrid",
+    "debt", "liquid", "balanced", "opportunities", "advantage", "portfolio", "stocks", "shares",
   ]);
 
   private static compact(text: string): string {
@@ -302,8 +305,10 @@ export class ReconciliationService {
         where: { userId },
         select: { id: true, name: true, monthlyContribution: true, contributionDay: true, sipActive: true, sipMode: true, sipAutoFrom: true },
       });
-      const byName = schedules.filter((i) => this.nameMatches(i.name, line.merchantNormalized));
-      const byAmount = schedules.filter((i) => i.monthlyContribution != null && ReconciliationService.amountClose(Number(i.monthlyContribution), line.amount));
+      // Only investments that have a recurring schedule can be "this SIP".
+      const sips = schedules.filter((i) => i.sipActive || i.monthlyContribution != null);
+      const byName = sips.filter((i) => this.nameMatches(i.name, line.merchantNormalized));
+      const byAmount = sips.filter((i) => i.monthlyContribution != null && ReconciliationService.amountClose(Number(i.monthlyContribution), line.amount));
       // Name + amount is the strongest; then a unique name; then a unique SIP of that amount.
       const both = byName.filter((i) => byAmount.includes(i));
       const inv =

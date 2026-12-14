@@ -388,7 +388,11 @@ export class CopilotIngestionService {
     else if (isInvestment && reconciliationResult.matchedRecordId && reconciliationResult.reconciliationNote && !reconciliationResult.reconciliationNote.startsWith("Matches an existing")) notes.push(reconciliationResult.reconciliationNote);
     else if (isInvestment) notes.push("This looks like a SIP / investment contribution, not spending. Reject it here and mark the instalment paid under Investments (or in the Action Center), so it is not counted twice.");
     else if (reconciliationResult.transactionKind === "LOAN_EMI") notes.push(reconciliationResult.reconciliationNote ?? "This looks like a loan EMI. EMIs are tracked under Loans; approve it here only if you also want it in your spending.");
-    if (/\b(atm|cash)\s*(wdl|withdrawal|withdraw|wd)\b|\batm\b/i.test(line.merchantRaw)) notes.push("Cash withdrawal: approving records it as spending now. Skip it if you log cash purchases separately, so they are not counted twice.");
+    const isCashWithdrawal = /\b(atm|cash)\s*(wdl|withdrawal|withdraw|wd)\b|\batm\b/i.test(line.merchantRaw);
+    // A cash withdrawal is not a spending category by itself: suggest the user's own "Cash" category if they have one,
+    // otherwise nothing (the live demo got "Utilities" at 11% and, before that, "Emergency Fund").
+    const cashCategory = isCashWithdrawal ? categories.find((c) => /\bcash\b/i.test(c.name)) ?? null : null;
+    if (isCashWithdrawal) notes.push("Cash withdrawal: approving records it as spending now. Skip it if you log cash purchases separately, so they are not counted twice.");
     const rationale = notes.length ? `${notes.join(" ")} (${score.rationale})` : score.rationale;
 
     return {
@@ -397,8 +401,8 @@ export class CopilotIngestionService {
       parsedAmount: line.amount,
       merchantRaw: line.merchantRaw,
       merchantNormalized,
-      suggestedCategoryId: isInvestment || alreadyRecorded ? null : categorySuggestion.categoryId,
-      suggestedCategoryName: isInvestment || alreadyRecorded ? null : categorySuggestion.categoryName,
+      suggestedCategoryId: isInvestment || alreadyRecorded ? null : isCashWithdrawal ? cashCategory?.id ?? null : categorySuggestion.categoryId,
+      suggestedCategoryName: isInvestment || alreadyRecorded ? null : isCashWithdrawal ? cashCategory?.name ?? null : categorySuggestion.categoryName,
       categorySuggestionConfidence: categorySuggestion.confidence,
       suggestionSource: categorySuggestion.source,
       merchantMemorySampleSize: categorySuggestion.memorySampleSize,
