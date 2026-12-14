@@ -39,15 +39,16 @@ describe("CategorySuggestionService — well-known merchants", () => {
     expect(s.source).toBe("rule_based_fallback");
   });
 
-  it("keeps a very confident AI answer", async () => {
-    const s = await build({ ai: { label: "Shopping", confidence: 0.92 } }).suggest("u1", "Zomato", categories);
-    expect(s.categoryName).toBe("Shopping");
-  });
-
-  it("keeps the AI answer when it agrees with the rule", async () => {
-    const s = await build({ ai: { label: "Food & Dining", confidence: 0.6 } }).suggest("u1", "Zomato", categories);
+  it("uses the known category without calling the AI (speed: one AI call per line made imports slow)", async () => {
+    let calls = 0;
+    const svc = build({ ai: { label: "Shopping", confidence: 0.92 } });
+    const gw = (svc as any).gateway;
+    const orig = gw.classify;
+    gw.classify = async (...a: any[]) => { calls++; return orig(...a); };
+    const s = await svc.suggest("u1", "Zomato", categories);
     expect(s.categoryName).toBe("Food & Dining");
-    expect(s.source).toBe("ai_classification");
+    expect(s.source).toBe("rule_based_fallback");
+    expect(calls).toBe(0);
   });
 
   it("never overrides the user's own merchant memory", async () => {

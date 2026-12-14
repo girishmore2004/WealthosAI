@@ -4,6 +4,7 @@ import { AGENT_MAX_TOOL_CALLS } from "../agent.constants";
 import { decomposeScenarioPrompt } from "../../scenario-studio/compound/compound-scenario";
 import { normalizeMessage } from "../intent/normalize";
 import { assetFromText, priceFromText, yearsFromText } from "../analysis/affordability";
+import { isTopCategoriesQuestion } from "../analysis/category-spending";
 
 // Turns an intent into an ordered list of tool calls. This is plain code and it only ever reads the USER's message: the
 // plan never depends on retrieved documents, tool output or memory, so none of those can steer which tools run. (Action
@@ -11,6 +12,8 @@ import { assetFromText, priceFromText, yearsFromText } from "../analysis/afforda
 
 const ANOMALY = /\b(anomal|unusual|odd|suspicious|outlier|forecast|predict|projection|risk|drift|trend)/i;
 const HISTORY = /\b(history|over time|changed|change in|since (?:last|my)|how has|progress|compared? (?:to|with) (?:last|previous)|previous (?:month|snapshot))\b/i;
+// Spending on a category or merchant ("how much did I spend on food", "Swiggy spend last month", "kharcha on groceries").
+const CATEGORY_SPEND = /\b(spend|spent|spending|expenses?|cost me|paid)\b[^.?!]{0,40}\b(?:on|for|at|in)\s+(?!(?:this|last|the|my|a|an|average)\b)[a-z]{3,}|\b(food|groceries|grocery|dining|eating out|restaurants?|swiggy|zomato|transport|travel|fuel|petrol|shopping|entertainment|subscriptions?|utilities|electricity|rent|medical|health|education)\b[^.?!]{0,30}\b(spend|spent|spending|expenses?|cost)\b/i;
 const STATEMENT = /\b(statement|upload|import|ingest|ocr|parsed)\b/i;
 
 // Financial domains a single message can ask about. A message naming several of them is a multi-domain request: the old
@@ -73,6 +76,17 @@ export function buildExecutionPlan(intent: IntentResult, message: string, opts: 
         if (HISTORY.test(q)) plan.push(call("financial_history", {}, "compare dated snapshots"));
         break;
       }
+      // "How much on food / groceries / Swiggy", "top 3 categories": answered from the expense rows by category. The engine only
+      // knows totals and used to answer a food question with the whole month's spending. If the category tool can't
+      // match anything it hands off to the engine (and the engine to the coach), exactly as before.
+      if (CATEGORY_SPEND.test(q) || isTopCategoriesQuestion(q)) {
+        plan = [
+          call("category_spending", { question: q }, "spending for the category, merchant or top categories asked about"),
+          call("financial_engine_answer", { question: q }, "answer from live data", "previous_unhandled"),
+          call("coach_advisor", { question: q }, "fallback when the engine hands off", "previous_unhandled"),
+        ];
+        break;
+      }
       plan = [call("financial_engine_answer", { question: q }, "answer from live data")];
       // The engine deliberately hands off some questions (goals, tax, retirement, transactions); the coach answers those.
       plan.push(call("coach_advisor", { question: q }, "fallback when the engine hands off", "previous_unhandled"));
@@ -105,6 +119,11 @@ export function buildExecutionPlan(intent: IntentResult, message: string, opts: 
         plan = [call("affordability_check", { asset: a.asset, ...(a.price ? { price: a.price } : {}) }, "how much of this purchase the user's numbers support")];
         // "Plan my wealth ... can I buy a car" also wants the path to it.
         if (/\b(plan|roadmap|strategy|save)\b/i.test(q)) plan.push(call("purchase_planner", { asset: a.asset, ...(a.price ? { todayCost: a.price } : {}), ...(a.years ? { years: a.years } : {}) }, "savings plan for the purchase"));
+        break;
+      }
+      // A smaller purchase with a price ("can I afford a ₹60,000 phone"): a cash check, not a 5-year emergency-expense what-if.
+      if (BUY_WORDS.test(q) && priceFromText(q) && !assetFromText(q) && !decomposeScenarioPrompt(q).compound) {
+        plan = [call("affordability_check", { asset: "other", price: priceFromText(q) }, "can this purchase be paid from savings and monthly surplus")];
         break;
       }
       plan = decomposeScenarioPrompt(q).compound

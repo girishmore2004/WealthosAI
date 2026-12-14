@@ -188,6 +188,22 @@ describe("DocumentOcrHandler RAG auto-reindex trigger (new, audit item #7)", () 
     ).not.toHaveBeenCalled();
   });
 
+  it("marks a damaged PDF as FAILED with a plain reason and does not retry it", async () => {
+    mockPrisma.client.document.findUnique.mockResolvedValue({ id: "doc-1", userId: "user-1", storageKey: "k1", mimeType: "application/pdf" });
+    mockStorage.read.mockResolvedValue(Buffer.from("%PDF-1.3 truncated"));
+    const bad = new Error("Invalid PDF structure.");
+    bad.name = "InvalidPDFException";
+    mockOcr.process.mockRejectedValue(bad);
+    mockPrisma.client.document.update.mockResolvedValue({});
+
+    const result = await registeredJobHandler({ documentId: "doc-1", userId: "user-1", category: "BANK_STATEMENT" });
+
+    expect(result).toEqual({ ocrStatus: "FAILED", reason: "unreadable-file" });
+    expect(mockPrisma.client.document.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ ocrStatus: "FAILED", summary: expect.stringContaining("damaged") }) }),
+    );
+  });
+
   it("does not trigger a reindex when the document was deleted before the job ran", async () => {
     mockPrisma.client.document.findUnique.mockResolvedValue(null);
 

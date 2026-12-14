@@ -1236,20 +1236,18 @@ function StatementImportWorkspace({
   ) => {
     event.preventDefault();
 
-    if (
-      !sourceLabel.trim() ||
-      rawText.trim().length < 10 ||
-      creating
-    ) {
+    if (rawText.trim().length < 10 || creating) {
       return;
     }
+    // The label is optional: an empty one blocked the button with no explanation in live testing.
+    const label = sourceLabel.trim() || `Pasted text — ${new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}`;
 
     setCreating(true);
     setError(null);
 
     try {
       const batch = await api.copilotIngestion.createBatch(
-        sourceLabel.trim(),
+        label,
         rawText,
         paymentMethod
       );
@@ -1360,8 +1358,7 @@ function StatementImportWorkspace({
             value={sourceLabel}
             onChange={(event) => setSourceLabel(event.target.value)}
             maxLength={120}
-            required
-            placeholder="Statement label, e.g. HDFC October 2026"
+            placeholder="Label (optional), e.g. HDFC October 2026"
             className="min-w-0 rounded-lg border border-line bg-paper px-3 py-2.5 text-sm text-ink outline-none focus:border-marigold-500"
           />
 
@@ -1410,7 +1407,6 @@ function StatementImportWorkspace({
             type="submit"
             disabled={
               creating ||
-              !sourceLabel.trim() ||
               rawText.trim().length < 10
             }
             className="rounded-lg bg-ink px-4 py-2.5 text-sm font-semibold text-paper disabled:opacity-40"

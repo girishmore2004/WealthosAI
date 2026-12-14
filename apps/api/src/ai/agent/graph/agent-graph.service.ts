@@ -289,7 +289,8 @@ export class AgentGraphService implements OnModuleInit {
       };
       if (call.runIf === "previous_unhandled") {
         const before = i > 0 ? promises[i - 1] : Promise.resolve(seed);
-        promises.push(before.then((prev) => (prev && prev.handled && prev.status === "ok" ? skipped(call) : run())));
+        // A skipped step was skipped because an earlier one answered, so a chain of fallbacks stops at the first answer.
+        promises.push(before.then((prev) => (prev && prev.handled && (prev.status === "ok" || prev.status === "skipped") ? skipped(call) : run())));
       } else {
         promises.push(run());
       }

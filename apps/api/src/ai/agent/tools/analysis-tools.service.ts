@@ -3,6 +3,7 @@ import { z } from "zod";
 import { AGENT_SLOW_TOOL_TIMEOUT_MS } from "../agent.constants";
 import { FinancialAuditService } from "../analysis/financial-audit.service";
 import { formatMoney } from "../analysis/financial-verification";
+import { answerCategorySpending } from "../analysis/category-spending";
 import { buildImprovementPlan } from "../analysis/improvement-plan";
 import { renderSpending } from "../analysis/spending-report";
 import { DEFAULT_ASSUMPTIONS, decomposeScenarioPrompt, projectCompound, renderCompound } from "../../scenario-studio/compound/compound-scenario";
@@ -75,6 +76,28 @@ export class AnalysisToolsService implements OnModuleInit {
             recommendations: report.opportunities.slice(0, 3).map((o) => `${o.label}: about ${formatMoney(o.monthlyAmount)}/month`),
             handled: true,
             data: { anomalyStatus: report.anomalyStatus, anomalies: report.anomalies.length, completeMonths: report.completeMonthsUsed },
+          };
+        },
+      },
+      {
+        name: "category_spending",
+        description: "Spending on one category or merchant (food, groceries, travel, Swiggy…) or the top spending categories, for this month, last month, a named month or the last N months, with the comparison to the period before.",
+        risk: "LOW",
+        schema: z.object({ question: z.string().min(1).max(500) }).strict(),
+        execute: async (ctx, input: { question: string }): Promise<ToolRunResult> => {
+          const rows = await this.audit.expenseTransactions(ctx.userId);
+          if (!rows.ok) return { text: `Your expenses could not be retrieved (${rows.error}), so nothing can be said about this category yet.`, handled: false, warnings: ["Expense retrieval failed."] };
+          const a = answerCategorySpending(input.question, rows.data);
+          if (!a.handled) return { text: "", handled: false };
+          return {
+            text: a.text,
+            evidence: [{ kind: "platform_data", label: "Your expense records", source: "category_spending", detail: `${rows.data.length} expenses in the last 6 months (SIPs, investments and emergency transfers excluded)`, asOf: new Date().toISOString() }],
+            calculations: a.figures.map((f) => ({ label: f.label, value: f.value, method: "Sum of your recorded expenses in the period", source: "category_spending" })),
+            warnings: [],
+            assumptions: [],
+            recommendations: [],
+            followUps: ["Show my top 5 spending categories this month", "Where can I cut my spending?"],
+            handled: true,
           };
         },
       },

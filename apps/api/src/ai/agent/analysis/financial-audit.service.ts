@@ -54,6 +54,11 @@ export class FinancialAuditService {
     return { report, error: null, duplicates: 0 };
   }
 
+  /** The user's expense rows (last 6 months, SIPs/investments/emergency transfers excluded) for category questions. */
+  async expenseTransactions(userId: string, now: Date = new Date()) {
+    return this.settle("expenses", () => this.expenseRows(userId, now));
+  }
+
   async documentConflicts(userId: string): Promise<Fetched<DiscrepancyRow[]>> {
     return this.settle("discrepancies", () => this.discrepancies(userId));
   }

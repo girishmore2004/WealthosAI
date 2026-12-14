@@ -1,3 +1,4 @@
+import { smallPurchaseVerdict } from "../analysis/category-spending";
 import { Injectable, Logger, OnModuleInit, Optional } from "@nestjs/common";
 import { z } from "zod";
 import { PrismaService } from "../../../prisma/prisma.service";
@@ -11,6 +12,7 @@ import {
   Asset,
   MoneyProfile,
   affordability,
+  headroom,
   assetFromText,
   monthlyEquivalent,
   planPurchase,
@@ -340,6 +342,23 @@ export class PlanningToolsService implements OnModuleInit {
 
   async runAffordability(userId: string, asset: Asset, price: number | null) {
     const p = await this.profile(userId);
+    // A phone, laptop or trip is paid from savings: answer with a cash check, not car-loan tiers.
+    if (asset === "other" && price && price > 0) {
+      const h = headroom(p);
+      const v = smallPurchaseVerdict({ price, cashForPurchase: h.cashForPurchase, freeAfterCommitments: h.freeAfterCommitments, monthlyIncome: p.monthlyIncome, emergencyGap: h.emergencyGap });
+      return {
+        text: [`## Can you afford ${inr(price)}?`, "", v.text, "", "### Your numbers used", ...this.profileTable(p)].join("\n"),
+        assumptions: [`Your emergency fund is topped up to ${ASSUMPTIONS.emergencyMonths} months of essential spending first, and one month of spending stays in the bank`, "Paid in cash from savings, not on EMI"],
+        recommendations: v.verdict === "yes" ? [] : ["Set it up as a goal so the monthly saving is tracked."],
+        evidence: [{ kind: "estimate" as const, label: "Affordability (purchase)", source: "affordability", detail: "from your income, spending, EMIs, SIPs and cash" }],
+        calculations: [
+          { label: "Spare cash for a purchase", value: inr(h.cashForPurchase), method: "Liquid cash minus emergency-fund shortfall and one month of spending", source: "affordability" },
+          ...(h.freeAfterCommitments !== null ? [{ label: "Left each month after commitments", value: inr(h.freeAfterCommitments), method: "Income minus spending, EMIs, SIPs and goal contributions", source: "affordability" }] : []),
+        ],
+        followUps: ["Show my spending analysis", `Make a plan to save ${inr(price)}`],
+        data: { verdict: v.verdict },
+      };
+    }
     const r = affordability(p, asset, price);
     const noun = asset === "house" ? "home" : asset === "bike" ? "two-wheeler" : asset === "car" ? "car" : "purchase";
     const assumptions = asset === "house"
