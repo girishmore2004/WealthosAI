@@ -1120,11 +1120,29 @@ function StatementImportWorkspace({
     try {
       const doc = await api.documents.upload(file, { category: fileKind, tags: "statement-import" });
       // Checked every 2.5 s (was 5 s) so a finished import shows up sooner; still gives up after about 3 minutes.
+      let readAtAttempt: number | null = null;
       for (let attempt = 0; attempt < 72; attempt++) {
         await new Promise((r) => setTimeout(r, 2500));
         const rows = await api.copilotIngestion.listBatches().catch(() => null);
         if (rows) setBatches(rows);
-        const batch = rows?.find((b) => b.sourceLabel.endsWith(`— ${file.name}`) && new Date(b.createdAt).getTime() >= startedAt - 60_000);
+        const labelMatches = (b: { sourceLabel: string }) => b.sourceLabel.endsWith(`— ${file.name}`);
+        // Prefer the batch built from THIS upload (exact document id); the label + time check covers older API responses.
+        const batch =
+          rows?.find((b) => b.sourceDocumentId === doc.id) ??
+          rows?.find((b) => labelMatches(b) && new Date(b.createdAt).getTime() >= startedAt - 60_000);
+        // Same file uploaded again while its earlier import still has items waiting: the server deliberately does not
+        // stage the same transactions twice and keeps the earlier import. Before, the page then waited ~3 minutes for a
+        // new import that never comes. Once the file is read, show the earlier import instead.
+        if (!batch && readAtAttempt !== null && attempt - readAtAttempt >= 4) {
+          const earlier = rows?.find((b) => labelMatches(b) && new Date(b.createdAt).getTime() < startedAt && b.parsedCount > 0);
+          if (earlier) {
+            await loadBatch(earlier.id);
+            setUploadNote(
+              `You already imported “${file.name}” earlier and those transactions are still waiting for review, so they were not added again. They are shown below: approve or reject them there.`,
+            );
+            return;
+          }
+        }
         if (batch) {
           await loadBatch(batch.id);
           setUploadNote(
@@ -1138,6 +1156,7 @@ function StatementImportWorkspace({
         const docs = await api.documents.list(fileKind).catch(() => null);
         const current = docs?.find((d) => d.id === doc.id);
         if (current?.ocrStatus === "DONE") {
+          if (readAtAttempt === null) readAtAttempt = attempt;
           setUploadNote(`Read “${file.name}”. Matching categories and checking for duplicates…`);
         }
         if (current && current.ocrStatus !== "PENDING" && current.ocrStatus !== "DONE") {
