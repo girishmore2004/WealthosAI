@@ -50,13 +50,17 @@ export class CopilotIngestionController {
   }
 
   @Get("batches")
-  @RateLimit(60, 3600)
+  // Cheap read used by the upload page while it waits for an import; 60/hour was used up by a single slow upload
+  // (the page polls), which then blocked the user with "429 Too Many Requests" for up to an hour.
+  @RateLimit(600, 3600)
   async listBatches(@CurrentUser() user: User, @Query("take") take?: string) {
     return this.ingestion.listBatches(user.id, Math.min(Number(take) || 20, 50));
   }
 
   @Get("batches/:id")
-  @RateLimit(60, 3600)
+  // Cheap read used by the upload page while it waits for an import; 60/hour was used up by a single slow upload
+  // (the page polls), which then blocked the user with "429 Too Many Requests" for up to an hour.
+  @RateLimit(600, 3600)
   async getBatch(@CurrentUser() user: User, @Param("id") id: string) {
     const batch = await this.ingestion.getBatch(user.id, id);
     if (!batch) throw new NotFoundException("Batch not found");
