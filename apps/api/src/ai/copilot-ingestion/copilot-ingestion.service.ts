@@ -12,6 +12,7 @@ import { DuplicateDetectionService, ExistingExpenseForDupeCheck } from "./detect
 import { RecurringDetectionService, SubscriptionCandidate } from "./detection/recurring-detection.service";
 import { AnomalyFlaggingService } from "./detection/anomaly-flagging.service";
 import { SuggestionScoringService } from "./scoring/suggestion-scoring.service";
+import { INVESTMENT_MERCHANT_KEYWORDS } from "./copilot-ingestion.constants";
 import { ALREADY_RECORDED_PREFIX, ReconciliationService, TransactionKind } from "./reconciliation/reconciliation.service";
 import { scrubPii } from "./privacy/pii-scrub.util";
 import { SuggestionSource } from "./scoring/category-ranking.model";
@@ -338,8 +339,15 @@ export class CopilotIngestionService {
   ): Promise<IngestReviewItemData> {
     const merchantNormalized = normalizeMerchantText(line.merchantRaw);
 
+    // SIP/investment lines and ATM withdrawals never keep a spending-category suggestion (see below), so no AI call is
+    // spent on them: each one cost several seconds of the import.
+    const noCategoryNeeded = INVESTMENT_MERCHANT_KEYWORDS.test(merchantNormalized) || /\b(atm|cash)\s*(wdl|withdrawal|withdraw|wd)\b|\batm\b/i.test(line.merchantRaw);
     const [categorySuggestion, duplicateResult, reconciliationResult] = await Promise.all([
-      suggest ? suggest(merchantNormalized) : this.categorySuggestion.suggest(userId, merchantNormalized, categories),
+      noCategoryNeeded
+        ? Promise.resolve<CategorySuggestion>({ categoryId: null, categoryName: null, confidence: 0, source: "none", memorySampleSize: 0 })
+        : suggest
+          ? suggest(merchantNormalized)
+          : this.categorySuggestion.suggest(userId, merchantNormalized, categories),
       Promise.resolve(this.duplicateDetection.check(line, existingForDupeCheck)),
       this.reconciliation.classifyLine(userId, { merchantNormalized, amount: line.amount, date: line.date }),
     ]);

@@ -115,7 +115,7 @@ export function answerCategorySpending(question: string, rows: readonly Spending
   const total = sum(cur);
   const figures: CategorySpendAnswer["figures"] = [{ label: `Total spending, ${period.label}`, value: formatMoney(total) }];
   const categoryNames = [...new Set(rows.map((r) => r.category))];
-  const partial = period.to > now ? " (month still in progress)" : "";
+  const partial = period.to > now && period.from <= now ? " so far" : "";
 
   if (isTopCategoriesQuestion(question)) {
     const nWord = question.match(/\btop\s*(\d+|three|five)\b/i)?.[1]?.toLowerCase();

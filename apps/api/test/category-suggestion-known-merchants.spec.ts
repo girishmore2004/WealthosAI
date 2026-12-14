@@ -67,3 +67,11 @@ describe("CategorySuggestionService — well-known merchants", () => {
     expect(s.categoryName).toBe("Transport");
   });
 });
+
+describe("ruleBasedCategorySuggestion hint order", () => {
+  it("prefers the first hint: rent goes to 'Rent' even when 'Housing' is listed first", () => {
+    const { ruleBasedCategorySuggestion } = require("../src/ai/copilot-ingestion/merchant/rule-based-category-fallback");
+    const r = ruleBasedCategorySuggestion("Rent Transfer To Landlord", [{ id: "h", name: "Housing" }, { id: "r", name: "Rent" }]);
+    expect(r.categoryName).toBe("Rent");
+  });
+});

@@ -39,7 +39,12 @@ export function ruleBasedCategorySuggestion(
   for (const rule of CATEGORY_KEYWORD_RULES) {
     if (!rule.pattern.test(merchantNormalized)) continue;
 
-    const match = categories.find((c) => rule.nameHints.some((hint) => c.name.toLowerCase().includes(hint)));
+    // Hints are in order of preference: with both "Rent" and "Housing" categories, rent goes to "Rent".
+    let match: { id: string; name: string } | undefined;
+    for (const hint of rule.nameHints) {
+      match = categories.find((c) => c.name.toLowerCase().includes(hint));
+      if (match) break;
+    }
     if (match) {
       return { categoryId: match.id, categoryName: match.name, confidence: RULE_BASED_FALLBACK_CONFIDENCE };
     }

@@ -56,7 +56,10 @@ export class FinancialAuditService {
 
   /** The user's expense rows (last 6 months, SIPs/investments/emergency transfers excluded) for category questions. */
   async expenseTransactions(userId: string, now: Date = new Date()) {
-    return this.settle("expenses", () => this.expenseRows(userId, now));
+    // Up to the END of the current month, like the cash-flow figures ("this month you spent …"): entries already recorded
+    // with a later date this month (scheduled rent, a statement imported ahead) count in both, so the two never disagree.
+    const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1) - 1);
+    return this.settle("expenses", () => this.expenseRows(userId, monthEnd));
   }
 
   async documentConflicts(userId: string): Promise<Fetched<DiscrepancyRow[]>> {
