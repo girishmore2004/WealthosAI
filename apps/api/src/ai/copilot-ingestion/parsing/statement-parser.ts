@@ -105,6 +105,14 @@ interface Candidate {
   negative: boolean;
 }
 
+/** Lines worth sending to the AI fallback: only lines that carry an amount. Bank letterheads, column headings and
+ * addresses ("WealthOS Demo Bank", "Txn Date Description Debit Credit Balance") have no amount and can never be a
+ * transaction, but offering them still cost a full AI call (often 5-20 s) on every upload. When nothing is left
+ * after this filter the AI call is skipped entirely. */
+export function linesWorthAiFallback(unparsedLines: string[]): string[] {
+  return unparsedLines.filter((line) => findAmounts(line.replace(ANY_DATE_TOKEN, " ")).some((a) => Math.abs(a.value) > 0));
+}
+
 export function parseStatementText(rawText: string): StatementParseResult {
   const result = parseStatementLines(rawText);
   // Receipts and payment screenshots spread one transaction over several lines ("Date: 14/12/2026" … "TOTAL Rs. 672.00").

@@ -23,6 +23,8 @@ export type AiJobHandler = (input: unknown) => Promise<unknown>;
 // any built-in knowledge of what job types exist — RAG indexing, Coach planning runs,
 // etc. each register their own handler from their own module once those phases land,
 // without needing to modify this file.
+const BACKGROUND_JOB_TYPES = new Set(["rag.reindex.user"]);
+
 @Injectable()
 export class AiQueueService implements OnModuleDestroy {
   private readonly logger = new Logger(AiQueueService.name);
@@ -98,6 +100,9 @@ export class AiQueueService implements OnModuleDestroy {
         backoff: { type: "exponential", delay: 2000 },
         removeOnComplete: { age: 3600 },
         removeOnFail: { age: 86400 },
+        // Background index refreshes wait behind jobs a person is watching (a statement upload being read), so an
+        // upload never sits in the queue behind a long search-index rebuild. In BullMQ, jobs with no priority run first.
+        ...(BACKGROUND_JOB_TYPES.has(type) ? { priority: 10 } : {}),
       },
     );
 

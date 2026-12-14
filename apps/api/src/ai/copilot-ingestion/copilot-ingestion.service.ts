@@ -2,12 +2,12 @@ import { Injectable } from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service";
 import { ExpensesService } from "../../expenses/expenses.service";
 import { FeatureExtractionService, ExpenseTransactionPoint } from "../ml-insights/features/feature-extraction.service";
-import { parseStatementText, ParsedLine } from "./parsing/statement-parser";
+import { parseStatementText, ParsedLine, linesWorthAiFallback } from "./parsing/statement-parser";
 import { StatementUnderstandingService } from "./parsing/statement-understanding.service";
 import { StatementOcrAdapter } from "./parsing/statement-ocr.adapter";
 import { OcrQualityEstimationService } from "./parsing/ocr-quality-estimation.service";
 import { normalizeMerchantText } from "./merchant/merchant-normalization";
-import { CategorySuggestionService } from "./merchant/category-suggestion.service";
+import { CategorySuggestion, CategorySuggestionService } from "./merchant/category-suggestion.service";
 import { DuplicateDetectionService, ExistingExpenseForDupeCheck } from "./detection/duplicate-detection.service";
 import { RecurringDetectionService, SubscriptionCandidate } from "./detection/recurring-detection.service";
 import { AnomalyFlaggingService } from "./detection/anomaly-flagging.service";
@@ -42,6 +42,23 @@ function transactionLikeLines(text: string): number {
  * MAX_LINES_PER_BATCH exists to prevent. Lines beyond the remaining capacity are
  * simply never offered to the model — they surface to the user as unparsed, the same
  * outcome as an AI call that fails on them, just without paying for the call. */
+/** How many review items are built at the same time (each may make one AI category call). */
+export const REVIEW_ITEM_CONCURRENCY = 4;
+
+/** Runs `fn` over `items` with at most `limit` running at once and returns the results in the original order. */
+export async function mapInOrder<T, R>(items: T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i], i);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 export function capLinesForAiFallback(
   deterministicallyParsedCount: number,
   unparsedLines: string[],
@@ -211,7 +228,7 @@ export class CopilotIngestionService {
 
     // Cap how many leftover lines are actually offered to the AI fallback BEFORE
     // calling it — see capLinesForAiFallback() for why this must happen pre-call.
-    const { linesForAiFallback } = capLinesForAiFallback(deterministicallyParsed.length, unparsedLines, MAX_LINES_PER_BATCH);
+    const { linesForAiFallback } = capLinesForAiFallback(deterministicallyParsed.length, linesWorthAiFallback(unparsedLines), MAX_LINES_PER_BATCH);
 
     const aiRecovered = await this.understanding.parseLeftoverLines(userId, linesForAiFallback);
     // Lines that were never offered to the AI fallback (because remaining capacity
@@ -239,11 +256,23 @@ export class CopilotIngestionService {
     // Savings/investment categories (e.g. "SIP Investment", "Emergency Fund") can never be used for an expense, so they are
     // never suggested: suggesting one left the item impossible to approve.
     const spendable = (categories as { id: string; name: string; type?: string }[]).filter((c) => c.type !== "SAVINGS");
-    for (const line of allParsed) {
-      items.push(
-        await this.buildReviewItem(userId, line, spendable, existingForDupeCheck, subscriptions, allTransactionPoints, defaultPaymentMethod, ocrExtractionConfidence),
-      );
-    }
+    // Speed: review items used to be built one after another, each waiting on its own AI category call, so a
+    // 12-line statement took 12 round-trips. They are now built a few at a time (order is kept), and lines with the
+    // same merchant share one category lookup. Each item is built exactly as before.
+    const suggestionCache = new Map<string, ReturnType<CategorySuggestionService["suggest"]>>();
+    const suggestOnce = (merchantNormalized: string) => {
+      let pending = suggestionCache.get(merchantNormalized);
+      if (!pending) {
+        pending = this.categorySuggestion.suggest(userId, merchantNormalized, spendable);
+        suggestionCache.set(merchantNormalized, pending);
+      }
+      return pending;
+    };
+    items.push(
+      ...(await mapInOrder(allParsed, REVIEW_ITEM_CONCURRENCY, (line) =>
+        this.buildReviewItem(userId, line, spendable, existingForDupeCheck, subscriptions, allTransactionPoints, defaultPaymentMethod, ocrExtractionConfidence, suggestOnce),
+      )),
+    );
 
     const batch = await this.prisma.client.ingestionBatch.create({
       data: {
@@ -305,11 +334,12 @@ export class CopilotIngestionService {
     allTransactionPoints: ExpenseTransactionPoint[],
     defaultPaymentMethod: PaymentMethod,
     ocrExtractionConfidence: number | null,
+    suggest?: (merchantNormalized: string) => Promise<CategorySuggestion>,
   ): Promise<IngestReviewItemData> {
     const merchantNormalized = normalizeMerchantText(line.merchantRaw);
 
     const [categorySuggestion, duplicateResult, reconciliationResult] = await Promise.all([
-      this.categorySuggestion.suggest(userId, merchantNormalized, categories),
+      suggest ? suggest(merchantNormalized) : this.categorySuggestion.suggest(userId, merchantNormalized, categories),
       Promise.resolve(this.duplicateDetection.check(line, existingForDupeCheck)),
       this.reconciliation.classifyLine(userId, { merchantNormalized, amount: line.amount, date: line.date }),
     ]);

@@ -1119,8 +1119,9 @@ function StatementImportWorkspace({
     setUploadNote(`Reading “${file.name}”… this usually takes under a minute.`);
     try {
       const doc = await api.documents.upload(file, { category: fileKind, tags: "statement-import" });
-      for (let attempt = 0; attempt < 36; attempt++) {
-        await new Promise((r) => setTimeout(r, 5000));
+      // Checked every 2.5 s (was 5 s) so a finished import shows up sooner; still gives up after about 3 minutes.
+      for (let attempt = 0; attempt < 72; attempt++) {
+        await new Promise((r) => setTimeout(r, 2500));
         const rows = await api.copilotIngestion.listBatches().catch(() => null);
         if (rows) setBatches(rows);
         const batch = rows?.find((b) => b.sourceLabel.endsWith(`— ${file.name}`) && new Date(b.createdAt).getTime() >= startedAt - 60_000);
@@ -1133,8 +1134,12 @@ function StatementImportWorkspace({
           );
           return;
         }
+        if (attempt % 2 === 1) continue; // the file's own status is checked every 5 s
         const docs = await api.documents.list(fileKind).catch(() => null);
         const current = docs?.find((d) => d.id === doc.id);
+        if (current?.ocrStatus === "DONE") {
+          setUploadNote(`Read “${file.name}”. Matching categories and checking for duplicates…`);
+        }
         if (current && current.ocrStatus !== "PENDING" && current.ocrStatus !== "DONE") {
           setUploadNote(current.summary ?? "This file couldn't be read. If it is password-protected, upload an unlocked copy.");
           return;
