@@ -1119,50 +1119,65 @@ function StatementImportWorkspace({
     setUploadNote(`Reading “${file.name}”… this usually takes under a minute.`);
     try {
       const doc = await api.documents.upload(file, { category: fileKind, tags: "statement-import" });
-      // Checked every 2.5 s (was 5 s) so a finished import shows up sooner; still gives up after about 3 minutes.
-      let readAtAttempt: number | null = null;
-      for (let attempt = 0; attempt < 72; attempt++) {
-        await new Promise((r) => setTimeout(r, 2500));
-        const rows = await api.copilotIngestion.listBatches().catch(() => null);
-        if (rows) setBatches(rows);
-        const labelMatches = (b: { sourceLabel: string }) => b.sourceLabel.endsWith(`— ${file.name}`);
-        // Prefer the batch built from THIS upload (exact document id); the label + time check covers older API responses.
-        const batch =
-          rows?.find((b) => b.sourceDocumentId === doc.id) ??
-          rows?.find((b) => labelMatches(b) && new Date(b.createdAt).getTime() >= startedAt - 60_000);
-        // Same file uploaded again while its earlier import still has items waiting: the server deliberately does not
-        // stage the same transactions twice and keeps the earlier import. Before, the page then waited ~3 minutes for a
-        // new import that never comes. Once the file is read, show the earlier import instead.
-        if (!batch && readAtAttempt !== null && attempt - readAtAttempt >= 4) {
-          const earlier = rows?.find((b) => labelMatches(b) && new Date(b.createdAt).getTime() < startedAt && b.parsedCount > 0);
-          if (earlier) {
-            await loadBatch(earlier.id);
-            setUploadNote(
-              `You already imported “${file.name}” earlier and those transactions are still waiting for review, so they were not added again. They are shown below: approve or reject them there.`,
-            );
+      // Two phases, so the rate-limited imports list is only asked once the file has been read:
+      //   1. the file's own status (cheap, not rate-limited) every 2.5 s until it is read;
+      //   2. then the imports list every 3 s until this upload's import appears.
+      // Before, the imports list was polled from the start and one slow upload used up its hourly limit (429).
+      let readAt: number | null = null;
+      const deadline = startedAt + 4 * 60_000;
+      const labelMatches = (b: { sourceLabel: string }) => b.sourceLabel.endsWith(`— ${file.name}`);
+      while (Date.now() < deadline) {
+        if (readAt === null) {
+          await new Promise((r) => setTimeout(r, 2500));
+          const docs = await api.documents.list(fileKind).catch(() => null);
+          const current = docs?.find((d) => d.id === doc.id);
+          if (!current || current.ocrStatus === "PENDING") continue;
+          if (current.ocrStatus !== "DONE") {
+            setUploadNote(current.summary ?? "This file couldn't be read. If it is password-protected, upload an unlocked copy.");
+            return;
+          }
+          readAt = Date.now();
+          setUploadNote(`Read “${file.name}”. Matching categories and checking for duplicates…`);
+          continue; // the import is usually ready almost at once: check straight away
+        }
+        let rows: Awaited<ReturnType<typeof api.copilotIngestion.listBatches>> | null = null;
+        try {
+          rows = await api.copilotIngestion.listBatches();
+        } catch (err) {
+          if (/too many requests|429/i.test(errorMessage(err))) {
+            setUploadNote(`Read “${file.name}”, but the app is busy right now. Open Previous imports in a minute to review it.`);
             return;
           }
         }
-        if (batch) {
-          await loadBatch(batch.id);
-          setUploadNote(
-            batch.parsedCount > 0
-              ? `Found ${batch.parsedCount} transaction${batch.parsedCount === 1 ? "" : "s"} in “${file.name}”. Review them below; nothing is saved until you approve.`
-              : `I couldn't find any transactions in “${file.name}”. Try the PDF downloaded from your bank, or a sharper, larger screenshot.`,
-          );
-          return;
+        if (rows) {
+          setBatches(rows);
+          // Prefer the batch built from THIS upload (exact document id); the label + time check covers older API responses.
+          const batch =
+            rows.find((b) => b.sourceDocumentId === doc.id) ??
+            rows.find((b) => labelMatches(b) && new Date(b.createdAt).getTime() >= startedAt - 60_000);
+          if (batch) {
+            await loadBatch(batch.id);
+            setUploadNote(
+              batch.parsedCount > 0
+                ? `Found ${batch.parsedCount} transaction${batch.parsedCount === 1 ? "" : "s"} in “${file.name}”. Review them below; nothing is saved until you approve.`
+                : `I couldn't find any transactions in “${file.name}”. Try the PDF downloaded from your bank, or a sharper, larger screenshot.`,
+            );
+            return;
+          }
+          // Same file uploaded again while its earlier import still has items waiting: the server deliberately does not
+          // stage the same transactions twice and keeps the earlier import, so show that one.
+          if (Date.now() - readAt >= 10_000) {
+            const earlier = rows.find((b) => labelMatches(b) && new Date(b.createdAt).getTime() < startedAt && b.parsedCount > 0);
+            if (earlier) {
+              await loadBatch(earlier.id);
+              setUploadNote(
+                `You already imported “${file.name}” earlier and those transactions are still waiting for review, so they were not added again. They are shown below: approve or reject them there.`,
+              );
+              return;
+            }
+          }
         }
-        if (attempt % 2 === 1) continue; // the file's own status is checked every 5 s
-        const docs = await api.documents.list(fileKind).catch(() => null);
-        const current = docs?.find((d) => d.id === doc.id);
-        if (current?.ocrStatus === "DONE") {
-          if (readAtAttempt === null) readAtAttempt = attempt;
-          setUploadNote(`Read “${file.name}”. Matching categories and checking for duplicates…`);
-        }
-        if (current && current.ocrStatus !== "PENDING" && current.ocrStatus !== "DONE") {
-          setUploadNote(current.summary ?? "This file couldn't be read. If it is password-protected, upload an unlocked copy.");
-          return;
-        }
+        await new Promise((r) => setTimeout(r, 3000));
       }
       setUploadNote("Still reading the file. It will appear under Previous imports when it's ready.");
     } catch (err) {
