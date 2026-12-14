@@ -182,3 +182,76 @@ describe("approval-gated tools: strict inputs", () => {
     for (const read of ["affordability_check", "purchase_planner", "sip_overview", "pending_confirmations"]) expect(tools[read].requiresApproval).toBe(false);
   });
 });
+
+// OUTPUT QUALITY: the real tool code renders a full answer for many user profiles; each answer goes through the same composer,
+// numeric verifier and output guard as a live chat and must be clean (no NaN/undefined, no negative or absurd amounts, every
+// figure verifiable, no guard flags, no float artefacts like 7.000000000000001%).
+import { composeResponse } from "../../src/ai/agent/response/response-composer";
+import { verifyAgentText } from "../../src/ai/agent/verification/agent-verifier";
+import { NumericConsistencyVerifier } from "../../src/ai/coach/verification/numeric-consistency.verifier";
+import { guardResponse } from "../../src/ai/agent/security/output-guard";
+
+describe("rendered tool outputs across user profiles", () => {
+  const snap = (o: Record<string, any>) => ({
+    snapshot: {
+      monthlyIncome: o.income, referenceIncome: o.ref ?? null, monthlyExpenses: o.spend, spending: o.avg ? { completeMonthsUsed: 3, averageMonthly: o.avg } : null,
+      loans: { totalEmi: o.emi ?? 0 }, activeSipMonthly: o.sip ?? 0, goals: (o.goals ?? []).map((m: number) => ({ monthlyContribution: m, archived: false })),
+      emergencyFund: { balance: o.ef ?? 0, avgMonthlyEssentialExpenses: o.ess ?? null }, netWorth: { availableCash: o.cash ?? 0 },
+    },
+  });
+  const PROFILES: Record<string, Record<string, any>> = {
+    "high earner": { income: 250000, avg: 86308, spend: 40000, sip: 35500, goals: [12500, 10000], ef: 200000, ess: 50000, cash: 1500000 },
+    "average salaried": { income: 85000, avg: 52000, spend: 30000, emi: 12000, sip: 8000, goals: [3000], ef: 150000, ess: 30000, cash: 250000 },
+    "tight budget": { income: 40000, avg: 38000, spend: 20000, emi: 6000, ess: 30000, cash: 20000 },
+    "no income this month": { income: 0, ref: { amount: 120000, basis: "average income of the last 3 complete months" }, avg: 70000, spend: 15000, emi: 20000, sip: 15000, ef: 400000, ess: 45000, cash: 600000 },
+    "no income at all": { income: 0, avg: 30000, spend: 10000, cash: 50000 },
+    "heavy EMIs": { income: 150000, avg: 60000, spend: 30000, emi: 65000, sip: 10000, ef: 300000, ess: 40000, cash: 400000 },
+  };
+  const verifier = new NumericConsistencyVerifier();
+  const registry = { register: () => undefined } as never;
+  const check = (tool: string, out: Record<string, unknown>, intent: "scenario_analysis" | "planning") => {
+    const outcome = { callId: "c", tool, status: "ok" as const, handled: true, evidence: [], calculations: [], warnings: [], assumptions: [], recommendations: [], followUps: [], proposedActions: [], untrusted: false, durationMs: 1, ...out } as never;
+    const resp = composeResponse({ conversationId: "x", intent, outcomes: [outcome], memories: [], proposed: [], approvals: [], verification: { passed: true, issues: [] } });
+    const v = verifyAgentText(verifier, resp.response, [outcome], []);
+    const g = guardResponse({ response: resp, hasEvidence: true });
+    const text = g.response.response;
+    expect(text).not.toMatch(/NaN|undefined|Infinity|\[object|\d\.\d{6,}/);
+    expect(text).not.toMatch(/₹-\d/);
+    expect(v.passed).toBe(true);
+    expect(g.blocked).toBe(false);
+    expect(g.flags).toEqual([]);
+    expect(text.length).toBeGreaterThan(40);
+    return text;
+  };
+
+  it.each(Object.keys(PROFILES))("renders clean affordability answers and purchase plans for: %s", async (name) => {
+    const svc = new PlanningToolsService(registry, {} as never, { collect: async () => snap(PROFILES[name]) } as never, {} as never, undefined);
+    for (const asset of ["car", "house", "bike", "other"] as const) {
+      for (const price of [null, 800000, 6000000]) check("affordability_check", (await svc.runAffordability("u", asset, price)) as never, "scenario_analysis");
+      for (const [cost, years] of [[null, null], [5000000, 30], [1000000, 2], [300000, 0.5]] as const) check("purchase_planner", (await svc.runPurchasePlan("u", asset, cost, years)) as never, "planning");
+    }
+  });
+
+  it("proposes a goal whose figures match the plan text exactly", async () => {
+    const svc = new PlanningToolsService(registry, {} as never, { collect: async () => snap(PROFILES["high earner"]) } as never, {} as never, undefined);
+    const out = await svc.runPurchasePlan("u", "house", 5000000, 30);
+    const goal = (out as { proposedActions?: unknown[] }).proposedActions?.[0] as { input: { targetAmount: number; monthlyContribution: number; targetDate: string } };
+    expect(goal.input.targetAmount % 1000).toBe(0);
+    expect(out.text).toContain(goal.input.targetDate);
+    expect(out.text).toContain("₹77,54,000");
+  });
+
+  it("leaves possible duplicates and money-owed items out of a bulk approval", async () => {
+    const alerts = {
+      refresh: async () => undefined,
+      list: async () => [
+        { id: "a1", actionKind: "SIP_INSTALMENT", title: "NPS SIP ₹3,000 — paid?", dueDate: new Date(), actionPayload: {} },
+        { id: "a2", actionKind: "PREMIUM", title: "Health premium already added?", dueDate: new Date(), actionPayload: { possibleDuplicateOf: "e1" } },
+        { id: "a3", actionKind: "RECEIVABLE", title: "Rahul owes ₹5,000", dueDate: null, actionPayload: {} },
+      ],
+    };
+    const svc = new PlanningToolsService(registry, {} as never, {} as never, {} as never, alerts as never);
+    const prep = await svc.prepare("u", "confirm_pending_items", "Approve in to-do section say all paid");
+    expect(prep.ok && (prep.input.items as { alertId: string }[]).map((i) => i.alertId)).toEqual(["a1"]);
+  });
+});

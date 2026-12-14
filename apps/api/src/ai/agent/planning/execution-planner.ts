@@ -28,8 +28,8 @@ const DOMAIN_WORDS: Record<string, RegExp> = {
   goals: /\bgoals?\b/i,
   recurring: /\b(recurring|subscriptions?|bills)\b/i,
 };
-const COMPREHENSIVE = /\b(complete|full|comprehensive|entire|overall|whole|end[- ]to[- ]end|everything|financial (?:audit|review|health(?: check)?|overview|picture|position))\b/i;
-const SPENDING_INTEL = /\b(anomal\w*|unusual (?:spending|expenses?|transactions?)|unnecessary|avoidable|wasteful|overspend\w*|cash[- ]?flow problems?|spending (?:analysis|patterns?|habits)|opportunit\w* to (?:improve )?(?:save|savings)|where (?:is|does) my money go)/i;
+const COMPREHENSIVE = /\b(360|complete|completely|thorough(?:ly)?|in (?:full )?detail|full|comprehensive|entire|overall|whole|end[- ]to[- ]end|everything|financial (?:audit|review|health(?: check)?|overview|picture|position))\b/i;
+const SPENDING_INTEL = /\b(expenses? (?:i|we) (?:can|could|should) (?:cut|reduce|save|drop)|cut (?:my |down )?(?:costs|expenses|spending)|save money on|anomal\w*|unusual (?:spending|expenses?|transactions?)|unnecessary|avoidable|wasteful|overspend\w*|cash[- ]?flow problems?|spending (?:analysis|patterns?|habits)|opportunit\w* to (?:improve )?(?:save|savings)|where (?:is|does) my money go)/i;
 const GENERAL_IMPROVEMENT = /\b(improvement plan|improve my (?:finances|financial)|prioriti[sz]ed|measurable targets?|financial (?:action )?plan|action plan|get my finances|fix my finances)\b/i;
 const DOC_COMPARE = /\b(compare|reconcile|conflicts?|differences?|mismatch\w*|disagree\w*)\b[^.?!]{0,80}\b(documents?|uploaded|statements?|files?)\b/i;
 
@@ -80,7 +80,7 @@ export function buildExecutionPlan(intent: IntentResult, message: string, opts: 
       if (HISTORY.test(q)) plan.push(call("financial_history", {}, "compare dated snapshots"));
       break;
     case "document_question":
-      if (DOC_COMPARE.test(q)) {
+      if (DOC_COMPARE.test(q) || /\b(documents?|statements?|files?)\b[^.?!]{0,20}\b(match|agree with|tally with|line up with)\b[^.?!]{0,20}\b(records?|account|data|entries)\b/i.test(q)) {
         plan = [call("document_conflicts", {}, "list differences between account records and extracted document values")];
         break;
       }
@@ -100,7 +100,7 @@ export function buildExecutionPlan(intent: IntentResult, message: string, opts: 
       plan = [call("coach_advisor", { question: q }, "build the plan with the planning agents")];
       break;
     case "scenario_analysis":
-      if (assetFromText(q) && BUY_WORDS.test(q) && !decomposeScenarioPrompt(q).compound) {
+      if (assetFromText(q) && (BUY_WORDS.test(q) || intent.reasons.includes("affordability of a big purchase")) && !decomposeScenarioPrompt(q).compound) {
         const a = purchaseArgs(q);
         plan = [call("affordability_check", { asset: a.asset, ...(a.price ? { price: a.price } : {}) }, "how much of this purchase the user's numbers support")];
         // "Plan my wealth ... can I buy a car" also wants the path to it.

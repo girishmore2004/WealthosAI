@@ -113,7 +113,8 @@ function sectioned(s: { verifiedFacts: string[]; documentEvidence: string[]; est
   const present = blocks.filter(([, lines]) => lines.length > 0);
   // One plain block needs no heading: a simple answer stays simple.
   if (present.length === 1 && present[0][0] !== "From our earlier conversations") return present[0][1].join("\n\n");
-  return present.map(([title, lines]) => `${title}:\n${lines.join("\n")}`).join("\n\n");
+  // A block that is already a formatted report (starts with its own "## heading") needs no extra label above it.
+  return present.map(([title, lines]) => (/^#{1,3} /.test(lines[0] ?? "") ? lines.join("\n") : `${title}:\n${lines.join("\n")}`)).join("\n\n");
 }
 
 function executionState(input: ComposeInput): AgentResponse["execution"] {
