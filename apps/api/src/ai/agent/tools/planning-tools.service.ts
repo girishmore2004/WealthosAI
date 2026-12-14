@@ -1,4 +1,6 @@
 import { smallPurchaseVerdict } from "../analysis/category-spending";
+import { addMonths, loanRemaining, nextDueDate, prepayVsInvest } from "../analysis/obligations";
+import { InvestmentPortfolioService } from "../../../investments/investment-portfolio.service";
 import { Injectable, Logger, OnModuleInit, Optional } from "@nestjs/common";
 import { z } from "zod";
 import { PrismaService } from "../../../prisma/prisma.service";
@@ -120,6 +122,7 @@ export class PlanningToolsService implements OnModuleInit {
     private audit: FinancialAuditService,
     private ledger: InvestmentLedgerService,
     @Optional() private alerts?: AlertsService,
+    @Optional() private portfolio?: InvestmentPortfolioService,
   ) {}
 
   onModuleInit(): void {
@@ -129,6 +132,38 @@ export class PlanningToolsService implements OnModuleInit {
       risk: "LOW",
       schema: affordabilitySchema,
       execute: async (ctx, input: z.infer<typeof affordabilitySchema>) => this.runAffordability(ctx.userId, input.asset, input.price ?? null),
+    });
+
+    this.registry.register({
+      name: "premium_overview",
+      description: "Every insurance policy's next premium: due date, amount, frequency, Auto/Ask mode, and what is due in the next 30 and 90 days.",
+      risk: "LOW",
+      schema: z.object({}).strict(),
+      execute: async (ctx) => this.runPremiumOverview(ctx.userId),
+    });
+
+    this.registry.register({
+      name: "loan_overview",
+      description: "Each loan's outstanding amount, rate, EMI, months left, payoff date and interest still to pay; can focus on one loan (home, car…).",
+      risk: "LOW",
+      schema: z.object({ question: z.string().max(500).optional() }).strict(),
+      execute: async (ctx, input: { question?: string }) => this.runLoanOverview(ctx.userId, input.question ?? ""),
+    });
+
+    this.registry.register({
+      name: "prepay_vs_invest",
+      description: "Compares prepaying a loan with investing the same money: interest saved and months cut versus the estimated growth of the investment, with the emergency fund checked first.",
+      risk: "LOW",
+      schema: z.object({ question: z.string().max(500).optional(), amount: z.number().positive().optional() }).strict(),
+      execute: async (ctx, input: { question?: string; amount?: number }) => this.runPrepayVsInvest(ctx.userId, input.question ?? "", input.amount ?? null),
+    });
+
+    this.registry.register({
+      name: "portfolio_returns",
+      description: "Portfolio return: total gain (realised + unrealised + dividends − fees), return %, XIRR, and the best and worst holdings.",
+      risk: "LOW",
+      schema: z.object({}).strict(),
+      execute: async (ctx) => this.runPortfolioReturns(ctx.userId),
     });
 
     this.registry.register({
@@ -323,6 +358,179 @@ export class PlanningToolsService implements OnModuleInit {
       emergencyBalance: s.emergencyFund?.balance ?? 0,
       essentialMonthly: s.emergencyFund?.avgMonthlyEssentialExpenses ?? null,
       liquidCash: s.netWorth?.availableCash ?? 0,
+    };
+  }
+
+  // ---- obligations and returns ------------------------------------------------------------------------------------
+
+  async runPremiumOverview(userId: string) {
+    const now = new Date();
+    const policies = await this.prisma.client.insurancePolicy.findMany({ where: { userId }, orderBy: { renewalDate: "asc" } });
+    if (policies.length === 0) return { text: "You have no insurance policies recorded yet. Add them under Protect to see their premium dates here.", handled: true, followUps: ["Am I underinsured?"] };
+    const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const rows = policies.map((p) => {
+      const anchor = p.premiumStartDate ?? p.renewalDate;
+      const next = nextDueDate(anchor, String(p.premiumFrequency), now);
+      const days = next ? Math.round((next.getTime() - today.getTime()) / 86_400_000) : null;
+      return { p, next, days, amount: Number(p.premiumAmount), lapsed: p.renewalDate < today && !p.premiumStartDate };
+    }).sort((a, b) => (a.next?.getTime() ?? Infinity) - (b.next?.getTime() ?? Infinity));
+    const fmt = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+    const freq = (f: string) => f.toLowerCase().replace("_", "-");
+    const mode = (m: string) => (m === "AUTO" ? "Auto" : m === "ASK" ? "Ask me" : "Not tracked");
+    const in30 = rows.filter((r) => r.days !== null && r.days <= 30);
+    const in90 = rows.filter((r) => r.days !== null && r.days <= 90);
+    const sum = (xs: typeof rows) => xs.reduce((t, r) => t + r.amount, 0);
+    const lines = [
+      "## Upcoming insurance premiums",
+      "",
+      `**Next 30 days: ${inr(sum(in30))}** (${in30.length} premium${in30.length === 1 ? "" : "s"}) · next 90 days: ${inr(sum(in90))} (${in90.length}).`,
+      "",
+      "| Policy | Premium | Frequency | Next due | In | Mode |",
+      "|---|---:|---|---|---:|---|",
+      ...rows.map((r) => `| ${r.p.provider} (${r.p.type.toLowerCase().replace(/_/g, " ")}) | ${inr(r.amount)} | ${freq(String(r.p.premiumFrequency))} | ${r.next ? fmt(r.next) : "—"} | ${r.days === null ? "—" : `${r.days} day${r.days === 1 ? "" : "s"}`} | ${mode(String(r.p.premiumMode))} |`),
+    ];
+    const lapsed = rows.filter((r) => r.lapsed);
+    const warnings = lapsed.map((r) => `${r.p.provider} (${r.p.type.toLowerCase().replace(/_/g, " ")}): its renewal date ${fmt(r.p.renewalDate)} has passed. If you renewed it, update the renewal date under Protect; the next due date above assumes it was renewed.`);
+    const notTracked = rows.filter((r) => String(r.p.premiumMode) === "OFF").length;
+    return {
+      text: lines.join("\n"),
+      handled: true,
+      warnings,
+      recommendations: notTracked > 0 ? [`${notTracked} polic${notTracked === 1 ? "y is" : "ies are"} not on a premium schedule. Set them to Auto or Ask me under Protect so each premium is recorded once, on time.`] : [],
+      evidence: [{ kind: "platform_data" as const, label: `${rows.length} insurance policies`, source: "premium_overview", detail: "next due from the first-premium or renewal date and the premium frequency" }],
+      calculations: [{ label: "Premiums due in the next 30 days", value: inr(sum(in30)), method: "Sum of premiums whose next due date is within 30 days", source: "premium_overview" }],
+      followUps: ["Am I underinsured?", "Record my term premium as paid"],
+    };
+  }
+
+  private pickLoans<T extends { type: unknown; lender: string }>(loans: T[], question: string): T[] {
+    const q = question.toLowerCase();
+    const typeWords: [RegExp, string][] = [[/\b(home|house|housing|flat)\b/, "HOME"], [/\b(car|vehicle|auto)\b/, "CAR"], [/\b(education|student)\b/, "EDUCATION"], [/\bpersonal\b/, "PERSONAL"], [/\bbusiness\b/, "BUSINESS"], [/\bcredit card\b/, "CREDIT_CARD"]];
+    const wanted = typeWords.filter(([re]) => re.test(q)).map(([, t]) => t);
+    const byType = wanted.length ? loans.filter((l) => wanted.includes(String(l.type))) : [];
+    const byName = loans.filter((l) => l.lender.toLowerCase().split(/\s+/).some((w) => w.length >= 4 && q.includes(w)));
+    return byType.length ? byType : byName.length ? byName : loans;
+  }
+
+  async runLoanOverview(userId: string, question: string) {
+    const loans = await this.prisma.client.loan.findMany({ where: { userId, outstandingPrincipal: { gt: 0 } }, orderBy: { outstandingPrincipal: "desc" } });
+    if (loans.length === 0) return { text: "You have no active loans recorded.", handled: true };
+    const chosen = this.pickLoans(loans, question);
+    const now = new Date();
+    const fmt = (d: Date) => d.toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+    const rows = chosen.map((l) => {
+      const rem = loanRemaining(Number(l.outstandingPrincipal), Number(l.interestRateAnnual), Number(l.emiAmount));
+      // The last EMI falls on the loan's EMI day, `months` EMIs from the next one.
+      const nextEmi = (() => { const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), l.startDate.getUTCDate())); return d < now ? addMonths(d, 1) : d; })();
+      const end = rem ? addMonths(nextEmi, Math.max(0, rem.months - 1)) : null;
+      return { l, rem, end };
+    });
+    const label = (l: (typeof loans)[number]) => `${l.lender} (${String(l.type).toLowerCase().replace(/_/g, " ")} loan)`;
+    const lines: string[] = [];
+    if (rows.length === 1) {
+      const { l, rem, end } = rows[0];
+      lines.push(
+        rem && end
+          ? `**Your ${label(l)} should be paid off by ${fmt(end)}** — ${rem.months} more EMI${rem.months === 1 ? "" : "s"} of ${inr(Number(l.emiAmount))} on ${inr(Number(l.outstandingPrincipal))} outstanding at ${Number(l.interestRateAnnual)}%. About ${inr(rem.interest)} of interest is still to be paid.`
+          : `The EMI on your ${label(l)} (${inr(Number(l.emiAmount))}) does not cover its monthly interest at ${Number(l.interestRateAnnual)}%, so at this EMI it never finishes. Please check the EMI and rate under Loans.`,
+      );
+    } else {
+      lines.push("## Your loans", "", "| Loan | Outstanding | Rate | EMI | EMIs left | Paid off by | Interest still to pay |", "|---|---:|---:|---:|---:|---|---:|");
+      for (const { l, rem, end } of rows) lines.push(`| ${label(l)} | ${inr(Number(l.outstandingPrincipal))} | ${Number(l.interestRateAnnual)}% | ${inr(Number(l.emiAmount))} | ${rem ? rem.months : "—"} | ${end ? fmt(end) : "never at this EMI"} | ${rem ? inr(rem.interest) : "—"} |`);
+    }
+    return {
+      text: lines.join("\n"),
+      handled: true,
+      assumptions: ["The EMI and rate stay as recorded; no prepayments", "Months left are worked out from the outstanding amount, rate and EMI (reducing balance)"],
+      evidence: [{ kind: "platform_data" as const, label: `${rows.length} loan${rows.length === 1 ? "" : "s"}`, source: "loan_overview", detail: "outstanding, rate and EMI as recorded under Loans" }],
+      calculations: rows.filter((r) => r.rem).map((r) => ({ label: `${label(r.l)} — EMIs left`, value: String(r.rem!.months), method: "n = −ln(1 − r·P/EMI) / ln(1 + r)", source: "loan_overview" })),
+      followUps: ["Should I prepay my home loan or invest?", "What if I prepay ₹2 lakh on my home loan?"],
+    };
+  }
+
+  async runPrepayVsInvest(userId: string, question: string, amount: number | null) {
+    const loans = await this.prisma.client.loan.findMany({ where: { userId, outstandingPrincipal: { gt: 0 } }, orderBy: { interestRateAnnual: "desc" } });
+    if (loans.length === 0) return { text: "You have no active loans, so there is nothing to prepay — investing is the only option here.", handled: true };
+    const chosen = this.pickLoans(loans, question);
+    const loan = chosen[0];
+    const p = await this.profile(userId);
+    const h = headroom(p);
+    const lump = amount ?? priceFromText(question) ?? null;
+    const rate = Number(loan.interestRateAnnual);
+    const EXPECTED = 12; // long-run equity mutual fund assumption, before tax; stated in the answer
+    const label = `${loan.lender} (${String(loan.type).toLowerCase().replace(/_/g, " ")} loan at ${rate}%)`;
+    const lines = [`## Prepay or invest? — ${label}`, ""];
+    if (h.emergencyGap > 0) lines.push(`**First, your emergency fund is short by ${inr(h.emergencyGap)}.** Fill that before prepaying or investing a lump sum: a prepayment can't be taken back if you need cash.`, "");
+    const rule = rate >= 10 ? "prepay" : rate <= 8.5 ? "invest" : "split";
+    lines.push(
+      rule === "prepay"
+        ? `At ${rate}%, prepaying is a **guaranteed ${rate}% return** with no risk — more than most investments reliably give after tax. Prepaying usually wins.`
+        : rule === "invest"
+          ? `At ${rate}%, the loan is cheap money. A diversified equity fund has historically earned about ${EXPECTED}% a year over long periods (not guaranteed), so **investing usually wins over 7+ years** — as long as you are comfortable with market ups and downs.`
+          : `At ${rate}%, it is close: prepaying is a guaranteed ${rate}%, investing might earn about ${EXPECTED}% but with risk. **Splitting the money** (part prepay, part invest) is a sensible middle path.`,
+    );
+    if (String(loan.type) === "HOME") lines.push("", "Home-loan interest can also reduce tax (section 24b, old regime), which makes keeping the loan a little cheaper than its rate.");
+    let calculations: { label: string; value: string; method: string; source: string }[] = [];
+    if (lump && lump > 0) {
+      const c = prepayVsInvest(Number(loan.outstandingPrincipal), rate, Number(loan.emiAmount), Math.min(lump, Number(loan.outstandingPrincipal)), EXPECTED);
+      if (c) {
+        lines.push(
+          "",
+          `### With ${inr(lump)}`,
+          "| | Prepay the loan | Invest it |",
+          "|---|---:|---:|",
+          `| Interest saved / growth | ${inr(c.interestSaved)} saved | about ${inr(c.investedGain)} gained |`,
+          `| Loan ends | ${c.monthsBefore - c.monthsAfter} months earlier (${c.monthsAfter} EMIs left) | as planned (${c.monthsBefore} EMIs left) |`,
+          `| Value at the original payoff date | ${inr(c.freedEmiValue)} (freed EMIs, invested) | ${inr(c.investedValue)} |`,
+          "",
+          c.investedValue > c.freedEmiValue * 1.05 ? "On these numbers investing ends slightly ahead — but only if the market delivers; prepaying is certain." : c.freedEmiValue > c.investedValue * 1.05 ? "On these numbers prepaying ends ahead, and with no risk." : "On these numbers the two end up about the same, so the certainty of prepaying is worth a lot.",
+        );
+        calculations = [
+          { label: "Interest saved by prepaying", value: inr(c.interestSaved), method: "Remaining interest before minus after, reducing balance", source: "prepay_vs_invest" },
+          { label: "Lump sum invested until the original payoff date", value: inr(c.investedValue), method: `${EXPECTED}% a year, compounded monthly (estimate)`, source: "prepay_vs_invest" },
+        ];
+      }
+    } else {
+      lines.push("", "Tell me the amount (for example “prepay ₹2 lakh”) and I'll compare the exact interest saved with what the same money could grow to.");
+    }
+    return {
+      text: lines.join("\n"),
+      handled: true,
+      assumptions: [`Investment return ${EXPECTED}% a year before tax (long-run equity average; not guaranteed)`, "Loan rate and EMI stay as recorded"],
+      evidence: [{ kind: "estimate" as const, label: "Prepay vs invest", source: "prepay_vs_invest", detail: label }],
+      calculations,
+      followUps: ["When will my home loan finish?", "Is my emergency fund enough?"],
+    };
+  }
+
+  async runPortfolioReturns(userId: string) {
+    if (!this.portfolio) return { text: "", handled: false };
+    const pf = await this.portfolio.portfolio(userId);
+    const t = pf.totals as unknown as Record<string, string | null>;
+    const n = (v: string | null | undefined) => (v == null ? null : Number(v));
+    const holdings = (pf.holdings as unknown as { name: string; totalReturn: string; returnRatio: string | null; xirr: string | null; currentValue: string }[]).filter((h) => Number(h.currentValue) > 0);
+    const ranked = holdings.filter((h) => h.returnRatio !== null).sort((a, b) => Number(b.returnRatio) - Number(a.returnRatio));
+    const pctOf = (v: string | null) => (v === null ? "—" : `${Math.round(Number(v) * 1000) / 10}%`);
+    const lines = [
+      "## Portfolio return",
+      "",
+      `**Total return ${inr(n(t.totalReturn) ?? 0)} (${pctOf(t.returnRatio)} on money put in)${t.xirr ? `, about ${pctOf(t.xirr)} a year (XIRR)` : ""}.**`,
+      `Current value ${inr(n(t.currentValue) ?? 0)}; you put in ${inr(n(t.grossContributed) ?? 0)} and took out ${inr(n(t.withdrawn) ?? 0)}. Unrealised gain ${inr(n(t.unrealizedGain) ?? 0)}, realised ${inr(n(t.realizedGain) ?? 0)}, dividends ${inr(n(t.dividends) ?? 0)}, fees ${inr(n(t.fees) ?? 0)}.`,
+    ];
+    if (ranked.length >= 2) {
+      lines.push("", "| Best | Return | | Weakest | Return |", "|---|---:|---|---|---:|");
+      for (let i = 0; i < Math.min(3, Math.floor(ranked.length / 2)); i++) {
+        const b = ranked[i], w = ranked[ranked.length - 1 - i];
+        lines.push(`| ${b.name} | ${pctOf(b.returnRatio)} | | ${w.name} | ${pctOf(w.returnRatio)} |`);
+      }
+    }
+    if (!t.xirr) lines.push("", "XIRR needs dated contributions; holdings added only as an opening value don't have one yet.");
+    return {
+      text: lines.join("\n"),
+      handled: true,
+      evidence: [{ kind: "platform_data" as const, label: `${holdings.length} holdings`, source: "portfolio_returns", detail: "same figures as the Investments page" }],
+      calculations: [{ label: "Total return", value: inr(n(t.totalReturn) ?? 0), method: "Realised + unrealised gain + dividends − fees (Investments page)", source: "InvestmentPortfolioService" }],
+      followUps: ["Show all my SIPs", "How is my asset allocation?"],
     };
   }
 

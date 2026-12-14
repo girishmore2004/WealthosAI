@@ -108,6 +108,14 @@ export class ActionExtractorService {
       const inferred = inferGoalType(typeof extracted.name === "string" ? `${extracted.name} ${message}` : message);
       if (inferred) extracted.type = inferred; // shown on the approval card, so the user can still reject it
     }
+    // "save 2 lakh for a trip by Dec 2027" names the goal itself ("Trip"). Asking "what name?" stalled it in live testing.
+    // The name is shown on the approval card, so the user can still change or reject it.
+    if (tool === "create_goal" && (typeof extracted.name !== "string" || !extracted.name.trim())) {
+      const m = message.match(/\bfor\s+(?:a|an|my|the|our)?\s*([a-z][a-z' ]{1,30}?)(?=\s+(?:by|in|before|within|until|till|of|worth)\b|[.,!?]|$)/i);
+      const fromType = typeof extracted.type === "string" ? String(extracted.type).toLowerCase().replace(/_/g, " ") : null;
+      const raw = (m?.[1] ?? fromType ?? "").trim();
+      if (raw && !/^(me|it|that|this|goal|saving|savings)$/i.test(raw)) extracted.name = raw.replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 60);
+    }
 
     if (tool === "update_goal") {
       const goalName = typeof extracted.goalName === "string" ? extracted.goalName : null;

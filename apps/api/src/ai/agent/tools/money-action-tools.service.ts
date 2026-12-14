@@ -1,3 +1,4 @@
+import { ruleBasedCategorySuggestion } from "../../copilot-ingestion/merchant/rule-based-category-fallback";
 import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
 import { z } from "zod";
 import { PrismaService } from "../../../prisma/prisma.service";
@@ -210,7 +211,14 @@ export class MoneyActionToolsService implements OnModuleInit {
         if (!amt) return { ok: false, tool, question: "How much was it? For example: “add ₹450 Swiggy in Dining Out today”." };
         const categories = await this.expenses.listCategories(userId);
         const usable = categories.filter((c) => c.type !== "SAVINGS");
-        const cat = matchByName(usable, (c) => c.name, `${extracted.categoryName ?? ""} ${message}`);
+        // A known merchant ("450 swiggy yesterday") already says the category: Dining Out / Food. Asked "Which category?" in
+        // live testing even though the merchant was obvious.
+        const cat =
+          matchByName(usable, (c) => c.name, `${extracted.categoryName ?? ""} ${message}`) ??
+          (() => {
+            const known = ruleBasedCategorySuggestion(`${extracted.merchant ?? ""} ${message}`, usable);
+            return known ? usable.find((c) => c.id === known.categoryId) : undefined;
+          })();
         if (!cat) return { ok: false, tool, question: `Which category? For example ${usable.slice(0, 5).map((c) => c.name).join(", ")}. Nothing has been added.` };
         const date = extracted.date && !Number.isNaN(Date.parse(extracted.date)) ? new Date(extracted.date).toISOString() : /\byesterday\b/i.test(message) ? new Date(Date.now() - 86_400_000).toISOString() : new Date().toISOString();
         return { ok: true, tool, input: { amount: amt, categoryId: cat.id, categoryName: cat.name, ...(extracted.merchant ? { merchant: extracted.merchant } : {}), spentAt: date } };
