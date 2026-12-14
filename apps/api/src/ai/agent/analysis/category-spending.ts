@@ -168,8 +168,13 @@ export function answerCategorySpending(question: string, rows: readonly Spending
   figures.push({ label: `${subject}, ${period.label}`, value: formatMoney(amt) }, { label: `${subject}, ${period.prevLabel}`, value: formatMoney(prevAmt) });
 
   if (mine.length === 0) {
+    // Nothing in the period: say when it was last recorded, so "no spending" is not mistaken for "never".
+    const earlier = pick(rows.filter((r) => r.date < period.from)).sort((a, b) => b.date.getTime() - a.date.getTime());
+    const lastMonth = earlier[0] ? monthName(new Date(Date.UTC(earlier[0].date.getUTCFullYear(), earlier[0].date.getUTCMonth(), 1))) : null;
+    const lastAmt = lastMonth ? sum(earlier.filter((r) => monthName(new Date(Date.UTC(r.date.getUTCFullYear(), r.date.getUTCMonth(), 1))) === lastMonth)) : 0;
+    const lastNote = prevAmt > 0 ? `It was ${formatMoney(prevAmt)} ${inP(period.prevLabel)}.` : lastMonth ? `The last ${subject} spending recorded was ${formatMoney(lastAmt)} in ${lastMonth}.` : "";
     return {
-      text: `You have no ${subject} spending recorded for ${period.label}${partial}. ${prevAmt > 0 ? `It was ${formatMoney(prevAmt)} ${inP(period.prevLabel)}.` : ""}`.trim(),
+      text: `You have no ${subject} spending recorded for ${period.label}${partial}. ${lastNote}`.trim(),
       handled: true,
       figures,
     };

@@ -525,10 +525,18 @@ export class PlanningToolsService implements OnModuleInit {
       }
     }
     if (!t.xirr) lines.push("", "XIRR needs dated contributions; holdings added only as an opening value don't have one yet.");
+    // The Investments page adds every recorded contribution ON TOP of a holding's saved cost basis (its opening amount). If
+    // the saved cost basis already includes those contributions, they are counted twice and the return looks far worse
+    // than it is. Not corrected here (that is the page's figure); flagged so the user can check.
+    const hs = pf.holdings as unknown as { name: string; openingCostBasis: string; addedSinceOpening: string }[];
+    const suspect = hs.filter((h) => Number(h.openingCostBasis) > 0 && Number(h.addedSinceOpening) >= 0.8 * Number(h.openingCostBasis));
+    const warnings: string[] = [];
+    if (suspect.length > 0) warnings.push(`Check the cost basis of ${suspect.slice(0, 4).map((h) => h.name).join(", ")}${suspect.length > 4 ? ` and ${suspect.length - 4} more` : ""}: each has an opening cost AND recorded contributions about as large. If the opening cost already includes those contributions, they are counted twice and the return shown is too low. Edit the holding's cost basis to the amount invested before tracking started.`);
     return {
       text: lines.join("\n"),
       handled: true,
       evidence: [{ kind: "platform_data" as const, label: `${holdings.length} holdings`, source: "portfolio_returns", detail: "same figures as the Investments page" }],
+      warnings,
       calculations: [{ label: "Total return", value: inr(n(t.totalReturn) ?? 0), method: "Realised + unrealised gain + dividends − fees (Investments page)", source: "InvestmentPortfolioService" }],
       followUps: ["Show all my SIPs", "How is my asset allocation?"],
     };

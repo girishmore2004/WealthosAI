@@ -43,6 +43,13 @@ describe("category spending answers", () => {
     expect(a.text).toContain("₹900 on Swiggy");
   });
 
+  it("with nothing in the period, says when the category was last recorded", () => {
+    const rows = [...ROWS, tx("2026-10-04", 5250, "Childcare", "Daycare")];
+    const a = answerCategorySpending("how much do I spend on my kids?", rows, NOW);
+    expect(a.text).toContain("no Childcare spending recorded");
+    expect(a.text).toContain("₹5,250 in October 2026");
+  });
+
   it("an unknown topic hands off (handled=false) instead of guessing", () => {
     expect(answerCategorySpending("how much did i spend on yachts", ROWS, NOW).handled).toBe(false);
   });
