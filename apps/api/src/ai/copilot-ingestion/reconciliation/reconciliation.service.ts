@@ -1,4 +1,5 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Optional } from "@nestjs/common";
+import { PrismaService } from "../../../prisma/prisma.service";
 import { LoansService } from "../../../loans/loans.service";
 import { InvestmentsService } from "../../../investments/investments.service";
 import {
@@ -34,6 +35,12 @@ export interface ReconciliationReport {
   investmentsChecked: number;
 }
 
+/** Notes that start with this mean "this payment is already in the app — skip it". The review card checks for it. */
+export const ALREADY_RECORDED_PREFIX = "Already recorded:";
+/** How far apart (days) a bank debit and the recorded instalment/premium may be (autopay debits often land 1-3 days late). */
+const ALREADY_RECORDED_WINDOW_DAYS = 7;
+const INSURANCE_MERCHANT_KEYWORDS = /\b(LIC|INSURANCE|INSURE|ASSURANCE|PREMIUM|POLICY)\b/i;
+
 function daysBetween(a: Date, b: Date): number {
   return Math.abs((a.getTime() - b.getTime()) / (1000 * 60 * 60 * 24));
 }
@@ -59,9 +66,28 @@ export class ReconciliationService {
   constructor(
     private loans: LoansService,
     private investments: InvestmentsService,
+    // Optional so existing unit tests that build this service with only the two list services keep working.
+    @Optional() private prisma?: PrismaService,
   ) {}
 
+  /** Classifies a statement line (expense / loan EMI / investment contribution) and then checks whether the same
+   * payment is ALREADY recorded in the app — a SIP instalment posted by Auto mode, a loan EMI already marked paid,
+   * an insurance premium already posted. Such lines get a note starting with ALREADY_RECORDED_PREFIX so the review
+   * card can tell the user to skip them. Read-only: nothing is created, changed or deleted here. */
   async classifyLine(
+    userId: string,
+    line: { merchantNormalized: string; amount: number; date: Date },
+  ): Promise<LineClassification> {
+    const base = await this.classifyLineBase(userId, line);
+    if (!this.prisma) return base;
+    try {
+      return (await this.checkAlreadyRecorded(userId, line, base)) ?? base;
+    } catch {
+      return base; // best-effort: a failed lookup never blocks the import
+    }
+  }
+
+  private async classifyLineBase(
     userId: string,
     line: { merchantNormalized: string; amount: number; date: Date },
   ): Promise<LineClassification> {
@@ -224,5 +250,138 @@ export class ReconciliationService {
         this.significantWords(inv.name).some((w) => merchantLower.includes(w)) &&
         daysBetween(inv.purchaseDate, line.date) <= RECONCILIATION_DATE_TOLERANCE_DAYS,
     );
+  }
+
+  // ---- "already paid?" checks ------------------------------------------------------------------------------------
+
+  private static readonly SCHEDULE_NAME_GENERIC = new Set([
+    ...ReconciliationService.GENERIC_NAME_WORDS, "fund", "sip", "direct", "growth", "plan", "regular", "mutual", "scheme",
+    "insurance", "life", "general", "health", "company", "finance", "housing", "auto", "loan",
+  ]);
+
+  private static compact(text: string): string {
+    return text.toLowerCase().replace(/[^a-z0-9]/g, "");
+  }
+
+  /** True when a distinctive word of a fund / insurer / lender name appears in the statement narration, also when the
+   * bank glued the words together ("axisbluechip"). */
+  private nameMatches(name: string, merchantNormalized: string): boolean {
+    const merchant = ReconciliationService.compact(merchantNormalized);
+    return name
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 3 && !ReconciliationService.SCHEDULE_NAME_GENERIC.has(w))
+      .some((w) => merchant.includes(w));
+  }
+
+  private static amountClose(expected: number, actual: number): boolean {
+    return expected > 0 && Math.abs(expected - actual) / expected <= RECONCILIATION_AMOUNT_TOLERANCE_FRACTION;
+  }
+
+  private static fmtDate(d: Date): string {
+    return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+  }
+
+  private static rupees(n: number): string {
+    return `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  }
+
+  private async checkAlreadyRecorded(
+    userId: string,
+    line: { merchantNormalized: string; amount: number; date: Date },
+    base: LineClassification,
+  ): Promise<LineClassification | null> {
+    const db = this.prisma!.client;
+    const windowDays = ALREADY_RECORDED_WINDOW_DAYS;
+    const from = new Date(line.date.getTime() - windowDays * 86_400_000);
+    const to = new Date(line.date.getTime() + windowDays * 86_400_000);
+
+    // 1) SIP / investment contribution
+    if (base.transactionKind === "INVESTMENT_CONTRIBUTION") {
+      const schedules = await db.investment.findMany({
+        where: { userId },
+        select: { id: true, name: true, monthlyContribution: true, contributionDay: true, sipActive: true, sipMode: true, sipAutoFrom: true },
+      });
+      const byName = schedules.filter((i) => this.nameMatches(i.name, line.merchantNormalized));
+      const byAmount = schedules.filter((i) => i.monthlyContribution != null && ReconciliationService.amountClose(Number(i.monthlyContribution), line.amount));
+      // Name + amount is the strongest; then a unique name; then a unique SIP of that amount.
+      const both = byName.filter((i) => byAmount.includes(i));
+      const inv =
+        both.length === 1 ? both[0] : byName.length === 1 ? byName[0] : byAmount.filter((i) => i.sipActive).length === 1 ? byAmount.filter((i) => i.sipActive)[0] : base.matchedRecordId ? schedules.find((i) => i.id === base.matchedRecordId) : undefined;
+      if (!inv) return null;
+
+      const recorded = await db.investmentCashflow.findFirst({
+        where: { userId, investmentId: inv.id, type: "CONTRIBUTION", occurredAt: { gte: from, lte: to } },
+        orderBy: { occurredAt: "asc" },
+      });
+      if (recorded && ReconciliationService.amountClose(Number(recorded.amount), line.amount)) {
+        const how = recorded.origin === "RECURRING" ? "recorded automatically by your SIP autopay (Auto mode)" : recorded.origin === "BANK_INGESTION" ? "imported from an earlier statement" : "already recorded";
+        return {
+          transactionKind: "INVESTMENT_CONTRIBUTION",
+          matchedRecordId: inv.id,
+          reconciliationNote: `${ALREADY_RECORDED_PREFIX} the ${ReconciliationService.rupees(Number(recorded.amount))} SIP to ${inv.name} on ${ReconciliationService.fmtDate(recorded.occurredAt)} was ${how}. Skip this line (Reject) so it is not counted twice.`,
+        };
+      }
+      if (recorded) {
+        return {
+          transactionKind: "INVESTMENT_CONTRIBUTION",
+          matchedRecordId: inv.id,
+          reconciliationNote: `Your ${inv.name} SIP has ${ReconciliationService.rupees(Number(recorded.amount))} recorded on ${ReconciliationService.fmtDate(recorded.occurredAt)}, but the bank debited ${ReconciliationService.rupees(line.amount)}. Check the SIP amount under Investments (a step-up?) and skip this line here.`,
+        };
+      }
+      if (inv.sipActive && inv.sipMode === "AUTO" && (!inv.sipAutoFrom || inv.sipAutoFrom <= to)) {
+        return {
+          transactionKind: "INVESTMENT_CONTRIBUTION",
+          matchedRecordId: inv.id,
+          reconciliationNote: `${ALREADY_RECORDED_PREFIX} ${inv.name} is on SIP autopay (Auto mode), so this instalment is recorded automatically on its due date${inv.contributionDay ? ` (day ${inv.contributionDay})` : ""}. Skip this line (Reject) so it is not counted twice.`,
+        };
+      }
+      return {
+        transactionKind: "INVESTMENT_CONTRIBUTION",
+        matchedRecordId: inv.id,
+        reconciliationNote: `This is your ${inv.name} SIP${inv.monthlyContribution ? ` (${ReconciliationService.rupees(Number(inv.monthlyContribution))}${inv.contributionDay ? ` on day ${inv.contributionDay}` : ""})` : ""}, not yet recorded for this month. Reject it here and mark the instalment paid under Investments (or switch the SIP to Auto), so it is counted once, as an investment.`,
+      };
+    }
+
+    // 2) Loan EMI already marked paid for that month
+    if (base.transactionKind === "LOAN_EMI" && base.matchedRecordId) {
+      const period = `${line.date.getFullYear()}-${String(line.date.getMonth() + 1).padStart(2, "0")}`;
+      const paid = await db.loanPayment.findFirst({ where: { userId, loanId: base.matchedRecordId, period } });
+      if (paid) {
+        return {
+          ...base,
+          reconciliationNote: `${ALREADY_RECORDED_PREFIX} the ${period} EMI (${ReconciliationService.rupees(Number(paid.amount))}) for this loan was marked paid on ${ReconciliationService.fmtDate(paid.paidAt)}. Skip this line (Reject) so it is not counted twice.`,
+        };
+      }
+      return null;
+    }
+
+    // 3) Insurance premium already posted by the premium schedule (Auto mode or "Paid")
+    if (base.transactionKind === "EXPENSE") {
+      const looksLikeInsurance = INSURANCE_MERCHANT_KEYWORDS.test(line.merchantNormalized);
+      const policies = await db.insurancePolicy.findMany({
+        where: { userId },
+        select: { id: true, provider: true, premiumAmount: true, premiumMode: true },
+      });
+      const candidates = policies.filter(
+        (p) => (looksLikeInsurance || this.nameMatches(p.provider, line.merchantNormalized)) && ReconciliationService.amountClose(Number(p.premiumAmount), line.amount),
+      );
+      const named = candidates.filter((p) => this.nameMatches(p.provider, line.merchantNormalized));
+      const pool = named.length ? named : candidates;
+      if (pool.length === 0) return null;
+      const event = await db.insurancePremiumEvent.findFirst({
+        where: { userId, policyId: { in: pool.map((p) => p.id) }, status: { in: ["POSTED", "LINKED"] }, dueDate: { gte: from, lte: to } },
+        orderBy: { dueDate: "asc" },
+      });
+      if (!event) return null;
+      const policy = pool.find((p) => p.id === event.policyId)!;
+      const how = policy.premiumMode === "AUTO" ? "posted automatically (Auto mode)" : "already recorded";
+      return {
+        transactionKind: "EXPENSE",
+        matchedRecordId: policy.id,
+        reconciliationNote: `${ALREADY_RECORDED_PREFIX} the ${policy.provider} premium due ${ReconciliationService.fmtDate(event.dueDate)}${event.amount ? ` (${ReconciliationService.rupees(Number(event.amount))})` : ""} was ${how}. Skip this line (Reject) so it is not counted twice.`,
+      };
+    }
+    return null;
   }
 }

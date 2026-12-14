@@ -1502,6 +1502,9 @@ function StatementReviewItem({
   const [error, setError] = useState<string | null>(null);
 
   const confidence = Number(item.overallConfidence);
+  // The server starts the note with "Already recorded:" when this payment is already in the app (SIP posted by
+  // autopay, EMI marked paid, premium posted). Skipping it is then the main action.
+  const alreadyRecorded = item.rationale.startsWith("Already recorded:");
 
   const approve = async () => {
     if (
@@ -1608,6 +1611,12 @@ function StatementReviewItem({
       </p>
 
       <div className="mt-2 flex flex-wrap gap-1.5">
+        {alreadyRecorded && (
+          <span className="rounded bg-gain/10 px-2 py-1 text-[10px] font-semibold text-gain">
+            Already paid · recorded in the app
+          </span>
+        )}
+
         {item.isDuplicateCandidate && (
           <span className="rounded bg-marigold-50 px-2 py-1 text-[10px] text-marigold-600">
             Possible duplicate
@@ -1693,9 +1702,13 @@ function StatementReviewItem({
           type="button"
           onClick={() => void reject()}
           disabled={busy}
-          className="rounded-lg border border-line px-3 py-2 text-xs text-ink-soft disabled:opacity-40"
+          className={
+            alreadyRecorded
+              ? "rounded-lg bg-gain px-3 py-2 text-xs font-semibold text-paper disabled:opacity-40"
+              : "rounded-lg border border-line px-3 py-2 text-xs text-ink-soft disabled:opacity-40"
+          }
         >
-          Reject
+          {alreadyRecorded ? "Skip — already recorded" : "Reject"}
         </button>
       </div>
     </article>

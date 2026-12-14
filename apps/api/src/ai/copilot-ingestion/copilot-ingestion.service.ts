@@ -12,7 +12,7 @@ import { DuplicateDetectionService, ExistingExpenseForDupeCheck } from "./detect
 import { RecurringDetectionService, SubscriptionCandidate } from "./detection/recurring-detection.service";
 import { AnomalyFlaggingService } from "./detection/anomaly-flagging.service";
 import { SuggestionScoringService } from "./scoring/suggestion-scoring.service";
-import { ReconciliationService, TransactionKind } from "./reconciliation/reconciliation.service";
+import { ALREADY_RECORDED_PREFIX, ReconciliationService, TransactionKind } from "./reconciliation/reconciliation.service";
 import { scrubPii } from "./privacy/pii-scrub.util";
 import { SuggestionSource } from "./scoring/category-ranking.model";
 import { PaymentMethod } from "@wealthos/db";
@@ -381,7 +381,12 @@ export class CopilotIngestionService {
     // count the money twice once the SIP instalment is also recorded under Investments).
     const notes: string[] = [];
     const isInvestment = reconciliationResult.transactionKind === "INVESTMENT_CONTRIBUTION";
-    if (isInvestment) notes.push("This looks like a SIP / investment contribution, not spending. Reject it here and mark the instalment paid under Investments (or in the Action Center), so it is not counted twice.");
+    // Already in the app (SIP posted by autopay, EMI marked paid, premium posted): say so first and suggest no category,
+    // so it is skipped rather than approved a second time.
+    const alreadyRecorded = reconciliationResult.reconciliationNote?.startsWith(ALREADY_RECORDED_PREFIX) ?? false;
+    if (alreadyRecorded) notes.push(reconciliationResult.reconciliationNote!);
+    else if (isInvestment && reconciliationResult.matchedRecordId && reconciliationResult.reconciliationNote && !reconciliationResult.reconciliationNote.startsWith("Matches an existing")) notes.push(reconciliationResult.reconciliationNote);
+    else if (isInvestment) notes.push("This looks like a SIP / investment contribution, not spending. Reject it here and mark the instalment paid under Investments (or in the Action Center), so it is not counted twice.");
     else if (reconciliationResult.transactionKind === "LOAN_EMI") notes.push(reconciliationResult.reconciliationNote ?? "This looks like a loan EMI. EMIs are tracked under Loans; approve it here only if you also want it in your spending.");
     if (/\b(atm|cash)\s*(wdl|withdrawal|withdraw|wd)\b|\batm\b/i.test(line.merchantRaw)) notes.push("Cash withdrawal: approving records it as spending now. Skip it if you log cash purchases separately, so they are not counted twice.");
     const rationale = notes.length ? `${notes.join(" ")} (${score.rationale})` : score.rationale;
@@ -392,8 +397,8 @@ export class CopilotIngestionService {
       parsedAmount: line.amount,
       merchantRaw: line.merchantRaw,
       merchantNormalized,
-      suggestedCategoryId: isInvestment ? null : categorySuggestion.categoryId,
-      suggestedCategoryName: isInvestment ? null : categorySuggestion.categoryName,
+      suggestedCategoryId: isInvestment || alreadyRecorded ? null : categorySuggestion.categoryId,
+      suggestedCategoryName: isInvestment || alreadyRecorded ? null : categorySuggestion.categoryName,
       categorySuggestionConfidence: categorySuggestion.confidence,
       suggestionSource: categorySuggestion.source,
       merchantMemorySampleSize: categorySuggestion.memorySampleSize,
