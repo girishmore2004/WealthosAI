@@ -12,8 +12,12 @@ import { isTopCategoriesQuestion } from "../analysis/category-spending";
 
 const ANOMALY = /\b(anomal|unusual|odd|suspicious|outlier|forecast|predict|projection|risk|drift|trend)/i;
 const HISTORY = /\b(history|over time|changed|change in|since (?:last|my)|how has|progress|compared? (?:to|with) (?:last|previous)|previous (?:month|snapshot))\b/i;
+const PREPAY_VS_INVEST = /\bpre-?pay\w*\b[^.?!]{0,60}\b(or|vs\.?|versus|instead of|rather than|better than)\b[^.?!]{0,30}\binvest|\binvest\w*\b[^.?!]{0,60}\b(or|vs\.?|versus|instead of|rather than|better than)\b[^.?!]{0,30}\bpre-?pay/i;
+const PREMIUM_DUE = /\b(upcoming|next|due|when|pending|schedule)\b[^.?!]{0,40}\b(premiums?|insurance (?:payments?|renewals?))\b|\bpremiums?\b[^.?!]{0,25}\b(due|upcoming|next|schedule|dates?|calendar|this month|coming)\b/i;
+const LOAN_END = /\b(when|how long|how many (?:more )?(?:months|emis|years))\b[^.?!]{0,50}\b(loans?|emis?)\b|\bloans?\b[^.?!]{0,30}\b(finish|end(?:s|ing)?|over|close[sd]?|paid off|payoff|complete[sd]?|left|remaining|tenure)\b/i;
+const RETURNS = /\b(portfolio|investments?|holdings?|mutual funds?|funds?)\b[^.?!]{0,30}\b(returns?|performance|performing|xirr|cagr|gains?|profit)\b|\b(returns?|xirr|cagr|gains?|profit)\b[^.?!]{0,25}\b(portfolio|investments?|holdings?|mutual funds?)\b/i;
 // Spending on a category or merchant ("how much did I spend on food", "Swiggy spend last month", "kharcha on groceries").
-const CATEGORY_SPEND = /\b(spend|spent|spending|expenses?|cost me|paid)\b[^.?!]{0,40}\b(?:on|for|at|in)\s+(?!(?:this|last|the|my|a|an|average)\b)[a-z]{3,}|\b(food|groceries|grocery|dining|eating out|restaurants?|swiggy|zomato|transport|travel|fuel|petrol|shopping|entertainment|subscriptions?|utilities|electricity|rent|medical|health|education)\b[^.?!]{0,30}\b(spend|spent|spending|expenses?|cost)\b/i;
+const CATEGORY_SPEND = /\b(spend|spent|spending|expenses?|cost me|paid)\b[^.?!]{0,40}\b(?:on|for|at|in)\s+(?:my\s+|our\s+)?(?!(?:this|last|the|my|a|an|average|total|overall|everything|all)\b)[a-z]{3,}|\b(food|groceries|grocery|dining|eating out|restaurants?|swiggy|zomato|transport|travel|fuel|petrol|shopping|entertainment|subscriptions?|utilities|electricity|rent|medical|health|education)\b[^.?!]{0,30}\b(spend|spent|spending|expenses?|cost)\b/i;
 const STATEMENT = /\b(statement|upload|import|ingest|ocr|parsed)\b/i;
 
 // Financial domains a single message can ask about. A message naming several of them is a multi-domain request: the old
@@ -57,6 +61,16 @@ const call = (tool: string, args: Record<string, unknown>, purpose: string, runI
 export function buildExecutionPlan(intent: IntentResult, message: string, opts: { attachmentCount?: number } = {}): PlannedCall[] {
   const q = normalizeMessage(message).slice(0, 500);
   let plan: PlannedCall[] = [];
+  // Questions with a dedicated read-only answer, whichever of these intents the classifier picked (live testing: "upcoming
+  // premiums" listed amounts with no dates; "when will my car loan finish" gave the loans total; "prepay or invest" asked
+  // for a loan id; "portfolio return" had no return). The engine/coach stay as the fallback.
+  if (["financial_analysis", "scenario_analysis", "planning"].includes(intent.intent)) {
+    const fallback = [call("financial_engine_answer", { question: q }, "answer from live data", "previous_unhandled"), call("coach_advisor", { question: q }, "fallback when the engine hands off", "previous_unhandled")];
+    if (PREPAY_VS_INVEST.test(q)) return [call("prepay_vs_invest", { question: q }, "prepay a loan versus invest the same money")];
+    if (PREMIUM_DUE.test(q) && countDomains(q) <= 2) return [call("premium_overview", {}, "next premium date and amount for every policy"), ...fallback].slice(0, AGENT_MAX_TOOL_CALLS);
+    if (LOAN_END.test(q) && countDomains(q) <= 2) return [call("loan_overview", { question: q }, "months left and payoff date for the loans asked about"), ...fallback].slice(0, AGENT_MAX_TOOL_CALLS);
+    if (RETURNS.test(q) && !COMPREHENSIVE.test(q) && countDomains(q) <= 2) return [call("portfolio_returns", {}, "total return, return % and XIRR"), ...fallback].slice(0, AGENT_MAX_TOOL_CALLS);
+  }
   switch (intent.intent) {
     case "financial_analysis":
       if (PENDING_LIST.test(q) && !COMPREHENSIVE.test(q)) {

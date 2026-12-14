@@ -1,5 +1,6 @@
 import { SpendingTx } from "./spending-intelligence";
 import { formatMoney } from "./financial-verification";
+import { normalizeMerchantText } from "../../copilot-ingestion/merchant/merchant-normalization";
 
 // Answers "how much did I spend on food this month", "top 3 categories in the last 3 months", "how much on Swiggy
 // last month" straight from the user's expense rows. Plain arithmetic, no model: every figure is a sum of the rows.
@@ -22,7 +23,7 @@ export function periodFromText(text: string, now: Date = new Date()): SpendPerio
   const q = text.toLowerCase();
   const y = now.getUTCFullYear();
   const m = now.getUTCMonth();
-  const nMonths = q.match(/\b(?:last|past|previous)\s+(\d{1,2}|two|three|four|five|six)\s+months?\b/);
+  const nMonths = q.match(/\b(?:last|past|previous)\s+(\d{1,2}|two|three|four|five|six)\s+(?:mon\w{0,4}|mnths?)\b/);
   if (nMonths) {
     const words: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6 };
     const n = Math.min(6, Math.max(1, words[nMonths[1]] ?? Number(nMonths[1])));
@@ -31,7 +32,7 @@ export function periodFromText(text: string, now: Date = new Date()): SpendPerio
     const to = monthStart(y, m + 1);
     return { label: `the last ${n} months`, from, to, prevFrom: monthStart(y, m - (2 * n - 1)), prevTo: from, prevLabel: `the ${n} months before` };
   }
-  if (/\b(last|previous|pichle)\s+month\b/.test(q)) {
+  if (/\b(last|previous|pichle|pichhle|prev)\s+(?:mon\w{0,3}|mnth|mahine|mahina)\b/.test(q)) {
     const from = monthStart(y, m - 1);
     return { label: `last month (${monthName(from)})`, from, to: monthStart(y, m), prevFrom: monthStart(y, m - 2), prevTo: from, prevLabel: "the month before" };
   }
@@ -56,6 +57,7 @@ const TOPIC_HINTS: { pattern: RegExp; hints: string[] }[] = [
   { pattern: /\b(rent|housing)\b/, hints: ["rent", "housing"] },
   { pattern: /\b(health|medical|medicine|doctor|hospital|pharmacy)\b/, hints: ["health", "medical", "pharmacy"] },
   { pattern: /\b(education|school|fees|tuition|course)\b/, hints: ["education", "school", "tuition"] },
+  { pattern: /\b(kids?|child(?:ren)?|children's|son|daughter|baby|daycare|creche)\b/, hints: ["child", "kid", "education", "school", "daycare"] },
   { pattern: /\b(emis?|loan repayments?)\b/, hints: ["emi", "loan"] },
   { pattern: /\b(insurance|premiums?)\b/, hints: ["insurance"] },
   { pattern: /\b(personal care|salon|grooming)\b/, hints: ["personal", "salon", "grooming"] },
@@ -96,6 +98,14 @@ export const isTopCategoriesQuestion = (q: string): boolean =>
 
 export const isCategorySpendQuestion = (q: string, categoryNames: string[]): boolean =>
   /\b(spend|spent|spending|expenses?|expense|kharcha|cost me|paid for|pay for)\b/i.test(q) && (matchCategories(q, categoryNames).length > 0 || isTopCategoriesQuestion(q));
+
+/** Old entries can hold a raw bank narration ("Uber INDIA-uber.india@axis-…-43459"); show the clean name. */
+function displayMerchant(m: string | null): string {
+  const raw = (m ?? "").trim();
+  if (!raw) return "Unnamed";
+  const clean = normalizeMerchantText(raw);
+  return clean || raw;
+}
 
 const inRange = (d: Date, from: Date, to: Date) => d >= from && d < to;
 /** "this month (…)" and "last month" read without "in"; "in October 2026", "in the last 3 months" need it. */
@@ -168,7 +178,7 @@ export function answerCategorySpending(question: string, rows: readonly Spending
   const share = total > 0 ? ` It is ${Math.round((amt / total) * 100)}% of your ${formatMoney(total)} total spending.` : "";
   const top = new Map<string, number>();
   for (const r of mine) {
-    const k = (r.merchant ?? "Unnamed").trim() || "Unnamed";
+    const k = displayMerchant(r.merchant);
     top.set(k, (top.get(k) ?? 0) + r.amount);
   }
   const topLines = [...top.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => `• ${k}: ${formatMoney(v)}`);
