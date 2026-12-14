@@ -329,6 +329,24 @@ describe("DocumentOcrHandler Document-Ingestion bridge (new, audit item #6)", ()
     );
   });
 
+  it("stages a RECEIPT document for review too (one transaction, payment method left as OTHER)", async () => {
+    mockPrisma.client.document.findUnique.mockResolvedValue({ id: "doc-2", userId: "user-1", storageKey: "k2", mimeType: "image/jpeg", fileName: "cafe-receipt.jpg" });
+    mockStorage.read.mockResolvedValue(Buffer.from("fake"));
+    mockOcr.process.mockResolvedValue({ text: "THE DEMO CAFE\nDate: 14/12/2026\nTOTAL Rs. 672.00", summary: "a receipt", engineConfidence: 0.8 });
+    mockPrisma.client.document.update.mockResolvedValue({});
+
+    await registeredJobHandler({ documentId: "doc-2", userId: "user-1", category: "RECEIPT" });
+
+    expect(mockCopilotIngestion.ingestFromDocumentText).toHaveBeenCalledWith(
+      "user-1",
+      expect.stringContaining("Receipt — cafe-receipt.jpg"),
+      "THE DEMO CAFE\nDate: 14/12/2026\nTOTAL Rs. 672.00",
+      0.8,
+      "OTHER",
+      "doc-2",
+    );
+  });
+
   it("does NOT bridge a document in any other category (e.g. SALARY_SLIP, INSURANCE_POLICY)", async () => {
     mockPrisma.client.document.findUnique.mockResolvedValue({
       id: "doc-1",

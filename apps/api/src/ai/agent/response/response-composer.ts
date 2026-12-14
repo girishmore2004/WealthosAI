@@ -6,7 +6,7 @@ import { AgentIntent, AgentResponse, AgentAnswerType, ApprovalRequirement, Calcu
 // what is assumed and what is merely recommended. It also never adds a number of its own.
 
 const ESTIMATE_TOOLS = new Set(["scenario_simulation", "ml_insights", "financial_calculator", "affordability_check", "purchase_planner", "compound_scenario"]);
-const DOCUMENT_TOOLS = new Set(["rag_search"]);
+const DOCUMENT_TOOLS = new Set(["rag_search", "read_attachment"]);
 
 export interface ComposeInput {
   conversationId: string;

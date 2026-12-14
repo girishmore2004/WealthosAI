@@ -1,0 +1,72 @@
+[
+ {
+  "name": "CSV export",
+  "text": "Date,Description,Debit,Credit,Balance\n01/12/2026,Opening Balance,,,145300.00\n02/12/2026,UPI-SWIGGY-swiggy@icici,452.00,,144848.00\n05/12/2026,NEFT CR-ACME SALARY DEC,,120000.00,264848.00\n08/12/2026,UPI-UBER INDIA,386.00,,264462.00\n12/12/2026,IMPS-REFUND FROM RAHUL,,1500.00,265962.00\n14/12/2026,NETFLIX.COM,649.00,,265313.00",
+  "want": [
+   "2026-12-02 452",
+   "2026-12-08 386",
+   "2026-12-14 649"
+  ]
+ },
+ {
+  "name": "Tab separated",
+  "text": "Txn Date\tDescription\tDebit\tCredit\tBalance\n02-12-2026\tDMART AVENUE\t2,318.50\t\t1,42,981.50\n05-12-2026\tSALARY ACME\t\t1,20,000.00\t2,62,981.50\n10-12-2026\tBESCOM BILL\t1,874.00\t\t2,61,107.50",
+  "want": [
+   "2026-12-02 2318.5",
+   "2026-12-10 1874"
+  ]
+ },
+ {
+  "name": "Newest first",
+  "text": "28/12/2026 PETROL BPCL HSR 2,100.00 1,98,818.55\n27/12/2026 RENT TRANSFER NEFT 25,000.00 2,00,918.55\n25/12/2026 INTEREST CREDITED 312.45 2,25,918.55\n22/12/2026 AMAZON PAY ORDER 3,299.00 2,25,606.10\n20/12/2026 LIC PREMIUM 16,500.00 2,28,905.10",
+  "want": [
+   "2026-12-28 2100",
+   "2026-12-27 25000",
+   "2026-12-22 3299",
+   "2026-12-20 16500"
+  ]
+ },
+ {
+  "name": "No opening balance",
+  "text": "05/12/2026 NEFT CR-ACME TECHNOLOGIES-SALARY 1,20,000.00 2,62,529.50\n06/12/2026 ACH D- HDFC MF SIP 5,000.00 2,57,529.50\n08/12/2026 UPI-UBER INDIA 386.00 2,57,143.50",
+  "want": [
+   "2026-12-06 5000",
+   "2026-12-08 386"
+  ]
+ },
+ {
+  "name": "Minus-sign debits",
+  "text": "02/12/2026 SWIGGY -452.00\n05/12/2026 SALARY ACME 120000.00\n08/12/2026 UBER -386.00\n25/12/2026 INTEREST 312.45",
+  "want": [
+   "2026-12-02 452",
+   "2026-12-08 386"
+  ]
+ },
+ {
+  "name": "Electricity bill",
+  "text": "BESCOM - Bangalore Electricity Supply Company\nConsumer No: 1234567  DEMO BILL\nBill Date: 05/12/2026\nDue Date: 19/12/2026\nUnits consumed: 312\nEnergy Charges 1,640.00\nFixed Charges 180.00\nTax 54.00\nAmount Payable Rs. 1,874.00",
+  "want": [
+   "2026-12-05 1874"
+  ]
+ },
+ {
+  "name": "Online order receipt",
+  "text": "Swiggy\nOrder #DEMO48211\nDelivered on 02 Dec 2026\nPaneer Butter Masala 280.00\nButter Naan x2 120.00\nDelivery fee 30.00\nTaxes 22.00\nOrder Total ₹452.00",
+  "want": [
+   "2026-12-02 452"
+  ]
+ },
+ {
+  "name": "UPI money received",
+  "text": "Payment Received\n₹1,500\nReceived from Rahul Sharma\n12 Dec 2026, 9:10 pm",
+  "want": []
+ },
+ {
+  "name": "Card statement with year-less dates",
+  "text": "Statement Date: 31 Dec 2026\n03 Dec 2026 SWIGGY BANGALORE 452.00\n09 Dec 2026 PAYMENT RECEIVED - THANK YOU 15,000.00 Cr\n19 Dec 2026 STARBUCKS COFFEE 385.00",
+  "want": [
+   "2026-12-03 452",
+   "2026-12-19 385"
+  ]
+ }
+]

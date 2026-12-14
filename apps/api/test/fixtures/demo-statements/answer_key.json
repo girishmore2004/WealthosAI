@@ -1,0 +1,733 @@
+{
+ "01_classic_columns.pdf": {
+  "kind": "digital-pdf",
+  "debits": [
+   {
+    "date": "2026-12-02",
+    "amount": 452.0,
+    "merchant": "SWIGGY"
+   },
+   {
+    "date": "2026-12-03",
+    "amount": 2318.5,
+    "merchant": "POS"
+   },
+   {
+    "date": "2026-12-06",
+    "amount": 5000.0,
+    "merchant": "ACH"
+   },
+   {
+    "date": "2026-12-08",
+    "amount": 386.0,
+    "merchant": "UBER INDIA"
+   },
+   {
+    "date": "2026-12-10",
+    "amount": 1874.0,
+    "merchant": "BIL/ONL/BESCOM"
+   },
+   {
+    "date": "2026-12-14",
+    "amount": 649.0,
+    "merchant": "NETFLIX.COM"
+   },
+   {
+    "date": "2026-12-15",
+    "amount": 10000.0,
+    "merchant": "ATM"
+   },
+   {
+    "date": "2026-12-18",
+    "amount": 715.4,
+    "merchant": "ZOMATO"
+   },
+   {
+    "date": "2026-12-20",
+    "amount": 16500.0,
+    "merchant": "LIC"
+   },
+   {
+    "date": "2026-12-22",
+    "amount": 3299.0,
+    "merchant": "AMAZON"
+   },
+   {
+    "date": "2026-12-27",
+    "amount": 25000.0,
+    "merchant": "RENT"
+   },
+   {
+    "date": "2026-12-28",
+    "amount": 2100.0,
+    "merchant": "PETROL"
+   }
+  ],
+  "mustNotImport": [
+   "SALARY",
+   "REFUND FOR DINNER",
+   "INTEREST CREDITED",
+   "OPENING BALANCE",
+   "Closing Balance"
+  ]
+ },
+ "02_sbi_style.pdf": {
+  "kind": "digital-pdf",
+  "debits": [
+   {
+    "date": "2026-12-02",
+    "amount": 452.0,
+    "merchant": "SWIGGY"
+   },
+   {
+    "date": "2026-12-03",
+    "amount": 2318.5,
+    "merchant": "POS"
+   },
+   {
+    "date": "2026-12-06",
+    "amount": 5000.0,
+    "merchant": "ACH"
+   },
+   {
+    "date": "2026-12-08",
+    "amount": 386.0,
+    "merchant": "UBER INDIA"
+   },
+   {
+    "date": "2026-12-10",
+    "amount": 1874.0,
+    "merchant": "BIL/ONL/BESCOM"
+   },
+   {
+    "date": "2026-12-14",
+    "amount": 649.0,
+    "merchant": "NETFLIX.COM"
+   },
+   {
+    "date": "2026-12-15",
+    "amount": 10000.0,
+    "merchant": "ATM"
+   },
+   {
+    "date": "2026-12-18",
+    "amount": 715.4,
+    "merchant": "ZOMATO"
+   },
+   {
+    "date": "2026-12-20",
+    "amount": 16500.0,
+    "merchant": "LIC"
+   },
+   {
+    "date": "2026-12-22",
+    "amount": 3299.0,
+    "merchant": "AMAZON"
+   },
+   {
+    "date": "2026-12-27",
+    "amount": 25000.0,
+    "merchant": "RENT"
+   },
+   {
+    "date": "2026-12-28",
+    "amount": 2100.0,
+    "merchant": "PETROL"
+   }
+  ],
+  "mustNotImport": [
+   "SALARY",
+   "REFUND FOR DINNER",
+   "INTEREST CREDITED",
+   "OPENING BALANCE",
+   "Closing Balance"
+  ]
+ },
+ "03_two_pages.pdf": {
+  "kind": "digital-pdf",
+  "debits": [
+   {
+    "date": "2026-12-02",
+    "amount": 452.0,
+    "merchant": "SWIGGY"
+   },
+   {
+    "date": "2026-12-03",
+    "amount": 2318.5,
+    "merchant": "POS"
+   },
+   {
+    "date": "2026-12-06",
+    "amount": 5000.0,
+    "merchant": "ACH"
+   },
+   {
+    "date": "2026-12-08",
+    "amount": 386.0,
+    "merchant": "UBER INDIA"
+   },
+   {
+    "date": "2026-12-10",
+    "amount": 1874.0,
+    "merchant": "BIL/ONL/BESCOM"
+   },
+   {
+    "date": "2026-12-14",
+    "amount": 649.0,
+    "merchant": "NETFLIX.COM"
+   },
+   {
+    "date": "2026-12-15",
+    "amount": 10000.0,
+    "merchant": "ATM"
+   },
+   {
+    "date": "2026-12-18",
+    "amount": 715.4,
+    "merchant": "ZOMATO"
+   },
+   {
+    "date": "2026-12-20",
+    "amount": 16500.0,
+    "merchant": "LIC"
+   },
+   {
+    "date": "2026-12-22",
+    "amount": 3299.0,
+    "merchant": "AMAZON"
+   },
+   {
+    "date": "2026-12-27",
+    "amount": 25000.0,
+    "merchant": "RENT"
+   },
+   {
+    "date": "2026-12-28",
+    "amount": 2100.0,
+    "merchant": "PETROL"
+   }
+  ],
+  "mustNotImport": [
+   "SALARY",
+   "REFUND FOR DINNER",
+   "INTEREST CREDITED",
+   "OPENING BALANCE",
+   "Closing Balance"
+  ]
+ },
+ "04_dr_cr_suffix.pdf": {
+  "kind": "digital-pdf",
+  "debits": [
+   {
+    "date": "2026-12-02",
+    "amount": 452.0,
+    "merchant": "SWIGGY"
+   },
+   {
+    "date": "2026-12-03",
+    "amount": 2318.5,
+    "merchant": "POS"
+   },
+   {
+    "date": "2026-12-06",
+    "amount": 5000.0,
+    "merchant": "ACH"
+   },
+   {
+    "date": "2026-12-08",
+    "amount": 386.0,
+    "merchant": "UBER INDIA"
+   },
+   {
+    "date": "2026-12-10",
+    "amount": 1874.0,
+    "merchant": "BIL/ONL/BESCOM"
+   },
+   {
+    "date": "2026-12-14",
+    "amount": 649.0,
+    "merchant": "NETFLIX.COM"
+   },
+   {
+    "date": "2026-12-15",
+    "amount": 10000.0,
+    "merchant": "ATM"
+   },
+   {
+    "date": "2026-12-18",
+    "amount": 715.4,
+    "merchant": "ZOMATO"
+   },
+   {
+    "date": "2026-12-20",
+    "amount": 16500.0,
+    "merchant": "LIC"
+   },
+   {
+    "date": "2026-12-22",
+    "amount": 3299.0,
+    "merchant": "AMAZON"
+   },
+   {
+    "date": "2026-12-27",
+    "amount": 25000.0,
+    "merchant": "RENT"
+   },
+   {
+    "date": "2026-12-28",
+    "amount": 2100.0,
+    "merchant": "PETROL"
+   }
+  ],
+  "mustNotImport": [
+   "SALARY",
+   "REFUND FOR DINNER",
+   "INTEREST CREDITED",
+   "OPENING BALANCE",
+   "Closing Balance"
+  ]
+ },
+ "05_credit_card.pdf": {
+  "kind": "digital-pdf",
+  "debits": [
+   {
+    "date": "2026-12-03",
+    "amount": 452.0,
+    "merchant": "SWIGGY"
+   },
+   {
+    "date": "2026-12-06",
+    "amount": 3299.0,
+    "merchant": "AMAZON"
+   },
+   {
+    "date": "2026-12-11",
+    "amount": 7840.0,
+    "merchant": "MAKEMYTRIP"
+   },
+   {
+    "date": "2026-12-19",
+    "amount": 385.0,
+    "merchant": "STARBUCKS"
+   },
+   {
+    "date": "2026-12-24",
+    "amount": 75.0,
+    "merchant": "APPLE.COM/BILL"
+   }
+  ],
+  "mustNotImport": [
+   "PAYMENT RECEIVED",
+   "REFUND",
+   "WAIVER",
+   "Total Amount Due",
+   "Minimum Due"
+  ]
+ },
+ "06_password_protected.pdf": {
+  "kind": "password-pdf",
+  "debits": []
+ },
+ "07_corrupt.pdf": {
+  "kind": "corrupt-pdf",
+  "debits": []
+ },
+ "08_screenshot_clean.png": {
+  "kind": "image",
+  "debits": [
+   {
+    "date": "2026-12-02",
+    "amount": 452.0,
+    "merchant": "SWIGGY"
+   },
+   {
+    "date": "2026-12-03",
+    "amount": 2318.5,
+    "merchant": "POS"
+   },
+   {
+    "date": "2026-12-06",
+    "amount": 5000.0,
+    "merchant": "ACH"
+   },
+   {
+    "date": "2026-12-08",
+    "amount": 386.0,
+    "merchant": "UBER INDIA"
+   },
+   {
+    "date": "2026-12-10",
+    "amount": 1874.0,
+    "merchant": "BIL/ONL/BESCOM"
+   },
+   {
+    "date": "2026-12-14",
+    "amount": 649.0,
+    "merchant": "NETFLIX.COM"
+   },
+   {
+    "date": "2026-12-15",
+    "amount": 10000.0,
+    "merchant": "ATM"
+   },
+   {
+    "date": "2026-12-18",
+    "amount": 715.4,
+    "merchant": "ZOMATO"
+   },
+   {
+    "date": "2026-12-20",
+    "amount": 16500.0,
+    "merchant": "LIC"
+   },
+   {
+    "date": "2026-12-22",
+    "amount": 3299.0,
+    "merchant": "AMAZON"
+   },
+   {
+    "date": "2026-12-27",
+    "amount": 25000.0,
+    "merchant": "RENT"
+   },
+   {
+    "date": "2026-12-28",
+    "amount": 2100.0,
+    "merchant": "PETROL"
+   }
+  ],
+  "mustNotImport": [
+   "SALARY",
+   "REFUND FOR DINNER",
+   "INTEREST CREDITED",
+   "OPENING BALANCE",
+   "Closing Balance"
+  ]
+ },
+ "09_phone_photo.jpg": {
+  "kind": "image",
+  "debits": [
+   {
+    "date": "2026-12-02",
+    "amount": 452.0,
+    "merchant": "SWIGGY"
+   },
+   {
+    "date": "2026-12-03",
+    "amount": 2318.5,
+    "merchant": "POS"
+   },
+   {
+    "date": "2026-12-06",
+    "amount": 5000.0,
+    "merchant": "ACH"
+   },
+   {
+    "date": "2026-12-08",
+    "amount": 386.0,
+    "merchant": "UBER INDIA"
+   },
+   {
+    "date": "2026-12-10",
+    "amount": 1874.0,
+    "merchant": "BIL/ONL/BESCOM"
+   },
+   {
+    "date": "2026-12-14",
+    "amount": 649.0,
+    "merchant": "NETFLIX.COM"
+   },
+   {
+    "date": "2026-12-15",
+    "amount": 10000.0,
+    "merchant": "ATM"
+   },
+   {
+    "date": "2026-12-18",
+    "amount": 715.4,
+    "merchant": "ZOMATO"
+   },
+   {
+    "date": "2026-12-20",
+    "amount": 16500.0,
+    "merchant": "LIC"
+   },
+   {
+    "date": "2026-12-22",
+    "amount": 3299.0,
+    "merchant": "AMAZON"
+   },
+   {
+    "date": "2026-12-27",
+    "amount": 25000.0,
+    "merchant": "RENT"
+   },
+   {
+    "date": "2026-12-28",
+    "amount": 2100.0,
+    "merchant": "PETROL"
+   }
+  ],
+  "mustNotImport": [
+   "SALARY",
+   "REFUND FOR DINNER",
+   "INTEREST CREDITED",
+   "OPENING BALANCE",
+   "Closing Balance"
+  ]
+ },
+ "11_dark_mode.png": {
+  "kind": "image",
+  "debits": [
+   {
+    "date": "2026-12-02",
+    "amount": 452.0,
+    "merchant": "SWIGGY"
+   },
+   {
+    "date": "2026-12-03",
+    "amount": 2318.5,
+    "merchant": "POS"
+   },
+   {
+    "date": "2026-12-06",
+    "amount": 5000.0,
+    "merchant": "ACH"
+   },
+   {
+    "date": "2026-12-08",
+    "amount": 386.0,
+    "merchant": "UBER INDIA"
+   },
+   {
+    "date": "2026-12-10",
+    "amount": 1874.0,
+    "merchant": "BIL/ONL/BESCOM"
+   },
+   {
+    "date": "2026-12-14",
+    "amount": 649.0,
+    "merchant": "NETFLIX.COM"
+   },
+   {
+    "date": "2026-12-15",
+    "amount": 10000.0,
+    "merchant": "ATM"
+   },
+   {
+    "date": "2026-12-18",
+    "amount": 715.4,
+    "merchant": "ZOMATO"
+   },
+   {
+    "date": "2026-12-20",
+    "amount": 16500.0,
+    "merchant": "LIC"
+   },
+   {
+    "date": "2026-12-22",
+    "amount": 3299.0,
+    "merchant": "AMAZON"
+   },
+   {
+    "date": "2026-12-27",
+    "amount": 25000.0,
+    "merchant": "RENT"
+   },
+   {
+    "date": "2026-12-28",
+    "amount": 2100.0,
+    "merchant": "PETROL"
+   }
+  ],
+  "mustNotImport": [
+   "SALARY",
+   "REFUND FOR DINNER",
+   "INTEREST CREDITED",
+   "OPENING BALANCE",
+   "Closing Balance"
+  ]
+ },
+ "16_small_screenshot.png": {
+  "kind": "image",
+  "debits": [
+   {
+    "date": "2026-12-02",
+    "amount": 452.0,
+    "merchant": "SWIGGY"
+   },
+   {
+    "date": "2026-12-03",
+    "amount": 2318.5,
+    "merchant": "POS"
+   },
+   {
+    "date": "2026-12-06",
+    "amount": 5000.0,
+    "merchant": "ACH"
+   },
+   {
+    "date": "2026-12-08",
+    "amount": 386.0,
+    "merchant": "UBER INDIA"
+   },
+   {
+    "date": "2026-12-10",
+    "amount": 1874.0,
+    "merchant": "BIL/ONL/BESCOM"
+   },
+   {
+    "date": "2026-12-14",
+    "amount": 649.0,
+    "merchant": "NETFLIX.COM"
+   },
+   {
+    "date": "2026-12-15",
+    "amount": 10000.0,
+    "merchant": "ATM"
+   },
+   {
+    "date": "2026-12-18",
+    "amount": 715.4,
+    "merchant": "ZOMATO"
+   },
+   {
+    "date": "2026-12-20",
+    "amount": 16500.0,
+    "merchant": "LIC"
+   },
+   {
+    "date": "2026-12-22",
+    "amount": 3299.0,
+    "merchant": "AMAZON"
+   },
+   {
+    "date": "2026-12-27",
+    "amount": 25000.0,
+    "merchant": "RENT"
+   },
+   {
+    "date": "2026-12-28",
+    "amount": 2100.0,
+    "merchant": "PETROL"
+   }
+  ],
+  "mustNotImport": [
+   "SALARY",
+   "REFUND FOR DINNER",
+   "INTEREST CREDITED",
+   "OPENING BALANCE",
+   "Closing Balance"
+  ]
+ },
+ "12_scanned_statement.pdf": {
+  "kind": "scanned-pdf",
+  "debits": [
+   {
+    "date": "2026-12-02",
+    "amount": 452.0,
+    "merchant": "SWIGGY"
+   },
+   {
+    "date": "2026-12-03",
+    "amount": 2318.5,
+    "merchant": "POS"
+   },
+   {
+    "date": "2026-12-06",
+    "amount": 5000.0,
+    "merchant": "ACH"
+   },
+   {
+    "date": "2026-12-08",
+    "amount": 386.0,
+    "merchant": "UBER INDIA"
+   },
+   {
+    "date": "2026-12-10",
+    "amount": 1874.0,
+    "merchant": "BIL/ONL/BESCOM"
+   },
+   {
+    "date": "2026-12-14",
+    "amount": 649.0,
+    "merchant": "NETFLIX.COM"
+   },
+   {
+    "date": "2026-12-15",
+    "amount": 10000.0,
+    "merchant": "ATM"
+   },
+   {
+    "date": "2026-12-18",
+    "amount": 715.4,
+    "merchant": "ZOMATO"
+   },
+   {
+    "date": "2026-12-20",
+    "amount": 16500.0,
+    "merchant": "LIC"
+   },
+   {
+    "date": "2026-12-22",
+    "amount": 3299.0,
+    "merchant": "AMAZON"
+   },
+   {
+    "date": "2026-12-27",
+    "amount": 25000.0,
+    "merchant": "RENT"
+   },
+   {
+    "date": "2026-12-28",
+    "amount": 2100.0,
+    "merchant": "PETROL"
+   }
+  ],
+  "mustNotImport": [
+   "SALARY",
+   "REFUND FOR DINNER",
+   "INTEREST CREDITED",
+   "OPENING BALANCE",
+   "Closing Balance"
+  ]
+ },
+ "13_restaurant_receipt.jpg": {
+  "kind": "receipt",
+  "debits": [
+   {
+    "date": "2026-12-14",
+    "amount": 672.0,
+    "merchant": "DEMO CAFE"
+   }
+  ],
+  "mustNotImport": [
+   "Sub Total",
+   "CGST",
+   "SGST",
+   "Masala",
+   "Coffee",
+   "Paneer"
+  ]
+ },
+ "14_upi_screenshot.png": {
+  "kind": "upi",
+  "debits": [
+   {
+    "date": "2026-12-14",
+    "amount": 450.0,
+    "merchant": "Swiggy"
+   }
+  ],
+  "mustNotImport": []
+ },
+ "15_policy_document.pdf": {
+  "kind": "not-statement",
+  "debits": [],
+  "mustNotImport": [
+   "Premium",
+   "Sum Assured"
+  ]
+ },
+ "_note": "DEMO data only: fictional 'WealthOS Demo Bank'. PDFs are read with the real PDF reader in CI; image files are represented by their recorded Tesseract 5 output (ocr_<file>.txt)."
+}
