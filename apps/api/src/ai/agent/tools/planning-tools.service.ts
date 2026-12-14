@@ -472,7 +472,7 @@ export class PlanningToolsService implements OnModuleInit {
       }
       const mismatched = policies.filter((p) => claims.has(p.id) && claims.get(p.id) !== String(p.premiumFrequency));
       if (mismatched.length) {
-        lines.push("", `**Your records disagree with what you said for ${mismatched.length} polic${mismatched.length === 1 ? "y" : "ies"}:** ${mismatched.map((p) => `${p.provider} is saved as ${String(p.premiumFrequency).toLowerCase()}, you said ${claims.get(p.id)!.toLowerCase()}`).join("; ")}. The table above uses what you said. To fix it everywhere (yearly cost, reminders, cash flow), open Protect → the policy → Edit → Premium frequency. I haven't changed anything.`);
+        lines.push("", `**Your records disagree with what you said for ${mismatched.length} polic${mismatched.length === 1 ? "y" : "ies"}:** ${mismatched.map((p) => `${p.provider} (${kind(String(p.type))}) is saved as ${String(p.premiumFrequency).toLowerCase()}, you said ${claims.get(p.id)!.toLowerCase()}`).join("; ")}. The table above uses what you said. To fix it everywhere (yearly cost, reminders, cash flow), open Protect → the policy → Edit → Premium frequency. I haven't changed anything.`);
       } else if (claims.size) {
         lines.push("", "Your records already match the frequencies you told me.");
       }
