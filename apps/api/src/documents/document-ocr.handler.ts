@@ -153,12 +153,28 @@ export class DocumentOcrHandler implements OnModuleInit {
         return { ocrStatus: "NOT_APPLICABLE" };
       }
 
+      // A damaged or fake PDF/image can never succeed on retry. Say so plainly and stop, instead of three silent retries
+      // ending in FAILED with no reason (the upload page then guessed "password-protected").
+      const e = err as Error;
+      if (/InvalidPDF|FormatError|MissingPDF/i.test(e?.name ?? "") || /invalid pdf|pdf structure|bad xref|unexpected end of|corrupt|truncated|unsupported image|image format|could not decode|error attempting to read image/i.test(e?.message ?? "")) {
+        this.logger.warn(`document.ocr for ${documentId}: unreadable file (${e?.name})`);
+        try {
+          await this.prisma.client.document.update({
+            where: { id: documentId },
+            data: { ocrStatus: "FAILED", summary: "This file looks damaged or incomplete, so it can't be read. Download it again from your bank (or take a new screenshot) and upload that copy." },
+          });
+        } catch {
+          // best-effort
+        }
+        return { ocrStatus: "FAILED", reason: "unreadable-file" };
+      }
+
       // Best-effort status update — if this itself fails, don't let it mask the
       // original OCR error being rethrown below. Wrapped in try/catch (rather than
       // chaining .catch() directly onto the call) so this stays best-effort even if
       // the underlying call doesn't return a real promise (e.g. a test double).
       try {
-        await this.prisma.client.document.update({ where: { id: documentId }, data: { ocrStatus: "FAILED" } });
+        await this.prisma.client.document.update({ where: { id: documentId }, data: { ocrStatus: "FAILED", summary: "This file couldn't be read right now. Please try uploading it again in a minute." } });
       } catch {
         // Swallowed intentionally — see comment above.
       }
