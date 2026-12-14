@@ -1774,6 +1774,8 @@ export interface IngestionBatchSummaryDTO {
   unparsedCount: number;
   createdAt: string;
   _count: { items: number };
+  /** The uploaded document this batch was read from (null for pasted text). Already on the wire; typed now. */
+  sourceDocumentId?: string | null;
 }
 
 export interface ApproveReviewItemInput {
