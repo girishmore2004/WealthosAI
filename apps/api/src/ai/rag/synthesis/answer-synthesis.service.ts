@@ -120,6 +120,8 @@ export class AnswerSynthesisService {
             cacheable: false,
             // The sources are the user's own uploaded documents: keep a labelled policy number readable.
             keepPolicyNumbers: true,
+            // Room for a full answer over several long documents (see AiCallOptions.maxOutputTokens).
+            maxOutputTokens: 4096,
             groundingContext,
             rejectOnLowGrounding: true,
             // Score only the prose the user will read. The structured result also carries
@@ -166,7 +168,8 @@ export class AnswerSynthesisService {
         this.logger.warn(`Answer synthesis unavailable for a query with ${chunks.length} retrieved chunk(s): ${err.name}`);
         return {
           hasEvidence: true,
-          answer: AI_UNAVAILABLE_ANSWER,
+          // Not just "see the citations": quote what each document actually says, so the user still gets an answer.
+          answer: extractiveAnswer(chunks) ?? AI_UNAVAILABLE_ANSWER,
           // We can't know which chunks the model would have cited, but real evidence
           // was retrieved — surface all of it rather than an empty citation list, so
           // the caller/UI can still show the user what was found.
@@ -248,6 +251,27 @@ function describeSourceTypes(chunks: RerankedChunk[]): string {
 
 /** " — Title" for the source header when the chunk carries a display title (document name, policy name,
  * report month), so the model can attribute each figure to the right record. */
+/** Used when the model can't compose an answer: the most relevant passages, grouped by document, quoted as they
+ * are (no figure is rewritten), with identical passages shown once. Null when there is nothing worth quoting. */
+export function extractiveAnswer(chunks: RerankedChunk[], perSource = 2, maxSources = 5): string | null {
+  const bySource = new Map<string, string[]>();
+  const seen = new Set<string>();
+  for (const c of chunks) {
+    const title = (typeof c.metadata?.title === "string" && c.metadata.title.trim()) || c.sourceType;
+    const text = c.text.replace(/\[Page \d+\]\s*/g, "").replace(/\s+/g, " ").trim();
+    const key = text.slice(0, 120).toLowerCase();
+    if (text.length < 40 || seen.has(key)) continue;
+    seen.add(key);
+    const list = bySource.get(title) ?? [];
+    if (list.length >= perSource) continue;
+    list.push(text.length > 320 ? `${text.slice(0, 320).replace(/\s+\S*$/, "")}…` : text);
+    bySource.set(title, list);
+  }
+  if (bySource.size === 0) return null;
+  const blocks = [...bySource.entries()].slice(0, maxSources).map(([title, lines]) => [`**${title}**`, ...lines.map((l) => `• "${l}"`)].join("\n"));
+  return ["The AI summary is temporarily unavailable, so here is what your documents say (quoted as written):", "", ...blocks].join("\n\n");
+}
+
 function sourceTitle(chunk: RerankedChunk): string {
   const title = chunk.metadata?.title;
   return typeof title === "string" && title.trim() ? ` — ${title.trim().slice(0, 80)}` : "";

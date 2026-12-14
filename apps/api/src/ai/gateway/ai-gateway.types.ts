@@ -111,6 +111,10 @@ export interface AiCallOptions {
   // --- Redaction -------------------------------------------------------------------
   /** Passes RedactionService's `keepPolicyNumbers` for this call's input. Only for a call whose input is the
    * user's own uploaded document text (RAG synthesis), so "what is my policy number" can be answered. */
+  /** Output-token budget for this call (default 2048). Long, structured answers — e.g. a summary of several
+   * multi-page policy documents — were cut off mid-JSON at 2048 (gpt-oss reasoning tokens count too), failed
+   * schema validation and surfaced as "AI service temporarily unavailable". Capped at 6000. */
+  maxOutputTokens?: number;
   keepPolicyNumbers?: boolean;
 
   // --- Cancellation ----------------------------------------------------------------

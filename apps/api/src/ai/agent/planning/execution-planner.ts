@@ -12,6 +12,9 @@ import { isTopCategoriesQuestion } from "../analysis/category-spending";
 
 const ANOMALY = /\b(anomal|unusual|odd|suspicious|outlier|forecast|predict|projection|risk|drift|trend)/i;
 const HISTORY = /\b(history|over time|changed|change in|since (?:last|my)|how has|progress|compared? (?:to|with) (?:last|previous)|previous (?:month|snapshot))\b/i;
+const WEALTH_PROJECTION = /\b(predict|project(?:ion)?|forecast|estimate|calculate|what will|how much will|where will)\b[^.?!]{0,50}\b(wealth|net ?worth|corpus|total (?:savings|money|assets)|be worth|my money)\b|\b(wealth|net ?worth|corpus)\b[^.?!]{0,40}\b(after|in|by|over)\s+(?:the next\s+)?\d{1,2}\s*(?:years?|yrs?)\b/i;
+const POLICY_DETAILS = /\b(all|my|every|each)\b[^.?!]{0,25}\b(polic(?:y|ies)|insurances?)\b[^.?!]{0,60}\b(detail\w*|about|explain|summar\w*|document\w*|terms|features|benefits|cover(?:age)?|everything)\b|\b(detail\w*|about|explain|summar\w*|tell me)\b[^.?!]{0,40}\b(all|my|every|each)\b[^.?!]{0,15}\b(polic(?:y|ies)|insurances?)\b/i;
+const PREMIUM_FREQ_CLAIM = /\b(premiums?|polic(?:y|ies)|insurance)\b[^.?!]{0,60}\b(per (?:year|month|annum)|yearly|monthly|annual(?:ly)?|quarterly)\b[^.?!]{0,60}\b(others?|rest|remaining|and)\b/i;
 const PREPAY_VS_INVEST = /\bpre-?pay\w*\b[^.?!]{0,60}\b(or|vs\.?|versus|instead of|rather than|better than)\b[^.?!]{0,30}\binvest|\binvest\w*\b[^.?!]{0,60}\b(or|vs\.?|versus|instead of|rather than|better than)\b[^.?!]{0,30}\bpre-?pay/i;
 const PREMIUM_DUE = /\b(upcoming|next|due|when|pending|schedule)\b[^.?!]{0,40}\b(premiums?|insurance (?:payments?|renewals?))\b|\bpremiums?\b[^.?!]{0,25}\b(due|upcoming|next|schedule|dates?|calendar|this month|coming)\b/i;
 const LOAN_END = /\b(when|how long|how many (?:more )?(?:months|emis|years))\b[^.?!]{0,50}\b(loans?|emis?)\b|\bloans?\b[^.?!]{0,30}\b(finish|end(?:s|ing)?|over|close[sd]?|paid off|payoff|complete[sd]?|left|remaining|tenure)\b/i;
@@ -66,10 +69,22 @@ export function buildExecutionPlan(intent: IntentResult, message: string, opts: 
   // for a loan id; "portfolio return" had no return). The engine/coach stay as the fallback.
   if (["financial_analysis", "scenario_analysis", "planning"].includes(intent.intent)) {
     const fallback = [call("financial_engine_answer", { question: q }, "answer from live data", "previous_unhandled"), call("coach_advisor", { question: q }, "fallback when the engine hands off", "previous_unhandled")];
+    if (WEALTH_PROJECTION.test(q) && !decomposeScenarioPrompt(q).compound) return [call("wealth_projection", { question: q }, "net worth projection with yearly salary growth, inflation and returns")];
     if (PREPAY_VS_INVEST.test(q)) return [call("prepay_vs_invest", { question: q }, "prepay a loan versus invest the same money")];
     if (PREMIUM_DUE.test(q) && countDomains(q) <= 2) return [call("premium_overview", {}, "next premium date and amount for every policy"), ...fallback].slice(0, AGENT_MAX_TOOL_CALLS);
     if (LOAN_END.test(q) && countDomains(q) <= 2) return [call("loan_overview", { question: q }, "months left and payoff date for the loans asked about"), ...fallback].slice(0, AGENT_MAX_TOOL_CALLS);
     if (RETURNS.test(q) && !COMPREHENSIVE.test(q) && countDomains(q) <= 2) return [call("portfolio_returns", {}, "total return, return % and XIRR"), ...fallback].slice(0, AGENT_MAX_TOOL_CALLS);
+  }
+  // "Tell me in detail about all my policies (from my policy documents)": records + quoted document terms, then the
+  // document search for anything else. The records part answers even when the model is down.
+  if (["document_question", "financial_analysis", "memory_recall", "simple_question"].includes(intent.intent) && PREMIUM_FREQ_CLAIM.test(q)) {
+    // "Remember that Aditya Birla is per year and the others are per month": the agent used to repeat its last answer.
+    return [call("policy_details", { question: q }, "re-read the policies with the frequencies the user stated")];
+  }
+  if (["document_question", "financial_analysis"].includes(intent.intent) && POLICY_DETAILS.test(q) && !/\b(underinsured|under-insured|enough cover|gap)\b/i.test(q)) {
+    const plan = [call("policy_details", { question: q }, "every policy with records and quoted document terms")];
+    if (/\b(document\w*|pdf|policy wording|terms|clauses?|benefits|exclusions?)\b/i.test(q) || intent.intent === "document_question") plan.push(call("rag_search", { query: q }, "search the user's policy documents"));
+    return plan;
   }
   switch (intent.intent) {
     case "financial_analysis":

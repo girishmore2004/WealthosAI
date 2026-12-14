@@ -1,5 +1,9 @@
 import { smallPurchaseVerdict } from "../analysis/category-spending";
 import { addMonths, loanRemaining, nextDueDate, prepayVsInvest } from "../analysis/obligations";
+import { frequencyClaims, isPolicyDocument, policyHighlights } from "../analysis/policy-highlights";
+import { horizonFromText, projectWealth, salaryGrowthFromText } from "../analysis/wealth-projection";
+import { extractPolicyFacts } from "../../../documents/extraction/policy-extractor";
+import { sanitizeUntrusted } from "../security/untrusted-content";
 import { InvestmentPortfolioService } from "../../../investments/investment-portfolio.service";
 import { Injectable, Logger, OnModuleInit, Optional } from "@nestjs/common";
 import { z } from "zod";
@@ -140,6 +144,24 @@ export class PlanningToolsService implements OnModuleInit {
       risk: "LOW",
       schema: z.object({}).strict(),
       execute: async (ctx) => this.runPremiumOverview(ctx.userId),
+    });
+
+    this.registry.register({
+      name: "policy_details",
+      description: "Every insurance policy in detail: cover, premium, frequency, renewal, nominee and next due date from the user's records, plus the key terms quoted from each uploaded policy document (waiting periods, co-pay, room rent, bonuses, riders, exclusions).",
+      risk: "LOW",
+      timeoutMs: 30_000,
+      schema: z.object({ question: z.string().max(500).optional() }).strict(),
+      execute: async (ctx, input: { question?: string }) => this.runPolicyDetails(ctx.userId, input.question ?? ""),
+    });
+
+    this.registry.register({
+      name: "wealth_projection",
+      description: "Projects net worth N years ahead from the user's income, spending, investments, cash, property and loans, with yearly salary hikes (a stated % or the industry norm), inflation and returns; conservative / base / optimistic cases, also in today's money.",
+      risk: "LOW",
+      timeoutMs: 30_000,
+      schema: z.object({ question: z.string().max(500).optional() }).strict(),
+      execute: async (ctx, input: { question?: string }) => this.runWealthProjection(ctx.userId, input.question ?? ""),
     });
 
     this.registry.register({
@@ -410,6 +432,154 @@ export class PlanningToolsService implements OnModuleInit {
     const byType = wanted.length ? loans.filter((l) => wanted.includes(String(l.type))) : [];
     const byName = loans.filter((l) => l.lender.toLowerCase().split(/\s+/).some((w) => w.length >= 4 && q.includes(w)));
     return byType.length ? byType : byName.length ? byName : loans;
+  }
+
+  async runPolicyDetails(userId: string, question = "") {
+    const now = new Date();
+    const fmt = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+    const [policies, docs] = await Promise.all([
+      this.prisma.client.insurancePolicy.findMany({ where: { userId }, orderBy: { type: "asc" } }),
+      this.prisma.client.document.findMany({
+        where: { userId, ocrStatus: "DONE" },
+        select: { id: true, fileName: true, category: true, ocrText: true, entityType: true, entityId: true, createdAt: true },
+        orderBy: { createdAt: "desc" },
+        take: 40,
+      }),
+    ]);
+    const policyDocs = docs.filter((d) => d.ocrText && isPolicyDocument({ category: String(d.category), fileName: d.fileName, ocrText: d.ocrText }));
+    if (policies.length === 0 && policyDocs.length === 0) return { text: "You have no insurance policies or policy documents yet. Add them under Protect, or upload a policy PDF.", handled: true };
+
+    const lines: string[] = ["## Your insurance policies", ""];
+    const kind = (t: string) => t.toLowerCase().replace(/_/g, " ");
+    const warnings: string[] = [];
+    // What the user said about frequencies in this message ("X is per year, others per month"). Records are not changed.
+    const claims = frequencyClaims(question, policies.map((p) => ({ id: p.id, provider: p.provider, type: String(p.type) })));
+    if (policies.length > 0) {
+      const perYear: Record<string, number> = { MONTHLY: 12, QUARTERLY: 4, YEARLY: 1, WEEKLY: 52, BIWEEKLY: 26, ONE_TIME: 0 };
+      const freqFor = (p: (typeof policies)[number]) => claims.get(p.id) ?? String(p.premiumFrequency);
+      const yearly = (p: (typeof policies)[number]) => Number(p.premiumAmount) * (perYear[freqFor(p)] ?? 1);
+      const totalYearly = policies.reduce((t, p) => t + yearly(p), 0);
+      const monthlyEq = totalYearly / 12;
+      lines.push(
+        `**${policies.length} polic${policies.length === 1 ? "y" : "ies"} · total cover ${inr(policies.reduce((t, p) => t + Number(p.coverageAmount), 0))} · premiums about ${inr(totalYearly)} a year (≈ ${inr(monthlyEq)} a month)${claims.size ? ", using the frequencies you just told me" : ""}.**`,
+        "",
+        "| Policy | Cover | Premium | Per year | Next due | Renewal | Nominee |",
+        "|---|---:|---:|---:|---|---|---|",
+      );
+      for (const p of policies) {
+        const f = freqFor(p);
+        const next = nextDueDate(p.premiumStartDate ?? p.renewalDate, f, now);
+        lines.push(`| ${p.provider} — ${kind(String(p.type))} | ${inr(Number(p.coverageAmount))} | ${inr(Number(p.premiumAmount))} ${f.toLowerCase()} | ${inr(yearly(p))} | ${next ? fmt(next) : "—"} | ${fmt(p.renewalDate)}${p.renewalDate < now ? " (passed)" : ""} | ${p.nomineeName ?? "not set"} |`);
+      }
+      const mismatched = policies.filter((p) => claims.has(p.id) && claims.get(p.id) !== String(p.premiumFrequency));
+      if (mismatched.length) {
+        lines.push("", `**Your records disagree with what you said for ${mismatched.length} polic${mismatched.length === 1 ? "y" : "ies"}:** ${mismatched.map((p) => `${p.provider} is saved as ${String(p.premiumFrequency).toLowerCase()}, you said ${claims.get(p.id)!.toLowerCase()}`).join("; ")}. The table above uses what you said. To fix it everywhere (yearly cost, reminders, cash flow), open Protect → the policy → Edit → Premium frequency. I haven't changed anything.`);
+      } else if (claims.size) {
+        lines.push("", "Your records already match the frequencies you told me.");
+      }
+    }
+
+    let flagged = false;
+    if (policyDocs.length > 0) {
+      lines.push("", `## From your policy documents (${policyDocs.length})`, "Quoted from the documents as written; check the full document before relying on a clause.");
+      for (const d of policyDocs.slice(0, 6)) {
+        const facts = extractPolicyFacts(d.ocrText ?? "");
+        const linked = d.entityType === "POLICY" && d.entityId ? policies.find((p) => p.id === d.entityId) : undefined;
+        const matched = linked ?? policies.find((p) => (facts.coverageAmount && Number(facts.coverageAmount) === Number(p.coverageAmount)) || (facts.premiumAmount && Math.abs(Number(facts.premiumAmount) - Number(p.premiumAmount)) < 1));
+        const factBits = [
+          facts.coverageAmount ? `cover ${inr(Number(facts.coverageAmount))}` : null,
+          facts.premiumAmount ? `premium ${inr(Number(facts.premiumAmount))}` : null,
+          facts.renewalDate ? `renewal/expiry ${fmt(new Date(facts.renewalDate))}` : null,
+          facts.policyNumberLast4 ? `policy no. ending ${facts.policyNumberLast4}` : null,
+        ].filter(Boolean);
+        lines.push("", `### ${sanitizeUntrusted(d.fileName, 80).text}${matched ? ` → ${matched.provider} ${kind(String(matched.type))}` : ""}`);
+        if (factBits.length) lines.push(`Key figures: ${factBits.join(" · ")}`);
+        if (matched && facts.coverageAmount && Math.abs(Number(facts.coverageAmount) - Number(matched.coverageAmount)) >= 1) warnings.push(`${d.fileName} shows cover ${inr(Number(facts.coverageAmount))}, but your record for ${matched.provider} says ${inr(Number(matched.coverageAmount))}. Check which is right under Protect.`);
+        const hl = policyHighlights(d.ocrText ?? "");
+        for (const h of hl) {
+          const clean = sanitizeUntrusted(h.text, 240);
+          if (clean.flags.length) flagged = true;
+          lines.push(`• **${h.label}:** "${clean.text}"`);
+        }
+        if (hl.length === 0 && factBits.length === 0) lines.push("No clearly labelled terms could be read from this document's text.");
+      }
+      if (policyDocs.length > 6) lines.push("", `${policyDocs.length - 6} more policy document(s) not shown.`);
+      const unlinked = policies.filter((p) => !policyDocs.some((d) => d.entityId === p.id));
+      if (unlinked.length && policies.length) lines.push("", `Tip: link each document to its policy under Protect so its figures are compared with your record automatically (${unlinked.length} polic${unlinked.length === 1 ? "y has" : "ies have"} no linked document).`);
+    }
+    if (flagged) warnings.push("A document contained text that looked like instructions to an assistant. It was ignored and treated as data only.");
+    return {
+      text: lines.join("\n"),
+      handled: true,
+      untrusted: policyDocs.length > 0,
+      warnings,
+      evidence: [
+        ...(policies.length ? [{ kind: "platform_data" as const, label: `${policies.length} insurance records`, source: "policy_details", detail: "Protect page" }] : []),
+        ...policyDocs.slice(0, 6).map((d) => ({ kind: "document" as const, label: sanitizeUntrusted(d.fileName, 80).text, source: "policy_details", detail: "key terms quoted from the document text" })),
+      ],
+      followUps: ["Am I underinsured?", "Show my upcoming insurance premiums"],
+    };
+  }
+
+  async runWealthProjection(userId: string, question: string) {
+    const audit = await this.audit.collect(userId);
+    const s = audit.snapshot;
+    const p = await this.profile(userId);
+    if (p.monthlyIncome === null || p.monthlyIncome <= 0) return { text: "I need your income to project your wealth. Add your salary under Income (or tell me your monthly take-home) and ask again.", handled: true };
+    const years = horizonFromText(question) ?? 20;
+    const asked = salaryGrowthFromText(question);
+    const NORM = 9; // recent average annual salary increment in India; used when no % is given
+    const nw = s.netWorth;
+    const investments = nw?.investmentValue ?? s.investmentValue ?? 0;
+    const cash = nw?.totalCash ?? p.liquidCash + p.emergencyBalance;
+    const otherAssets = Math.max(0, (nw?.totalAssets ?? 0) - cash - investments);
+    const loans = (s.loans?.items ?? []).filter((l) => l.outstanding > 0).map((l) => ({ outstanding: l.outstanding, ratePct: l.ratePercent, emi: l.emi }));
+    const expenses = p.monthlyExpenses ?? 0;
+    const base = { monthlyIncome: p.monthlyIncome, monthlyExpenses: expenses, investments, cash, otherAssets, loans, years, inflationPct: 6, cashReturnPct: 4, assetGrowthPct: 5 };
+    const cases = [
+      { name: "Conservative", salaryGrowthPct: Math.min(asked ?? NORM, 6), returnPct: 9 },
+      { name: "Base", salaryGrowthPct: asked ?? NORM, returnPct: 11 },
+      { name: "Optimistic", salaryGrowthPct: Math.max(asked ?? NORM, 11), returnPct: 12.5 },
+    ].map((c) => ({ ...c, path: projectWealth({ ...base, salaryGrowthPct: c.salaryGrowthPct, returnPct: c.returnPct }) }));
+    const b = cases[1].path;
+    const end = b[b.length - 1];
+    const marks = [...new Set([0, 5, 10, 15, 20, 25, 30, 40].filter((y) => y <= years).concat(years))].sort((x, y) => x - y);
+    const crore = (n: number) => (Math.abs(n) >= 1e7 ? `₹${(n / 1e7).toFixed(2)} crore` : Math.abs(n) >= 1e5 ? `₹${(n / 1e5).toFixed(1)} lakh` : inr(n));
+    const growthWord = asked !== null ? `${asked}% a year (as you asked)` : `${NORM}% a year (the recent industry norm for annual increments in India)`;
+    const lines = [
+      `## Your wealth in ${years} years`,
+      "",
+      `**Base case: about ${crore(end.netWorth)}** in ${years} years — worth about **${crore(end.realNetWorth)} in today's money** — with salary growing ${growthWord}.`,
+      `Range: ${crore(cases[0].path[cases[0].path.length - 1].netWorth)} (conservative) to ${crore(cases[2].path[cases[2].path.length - 1].netWorth)} (optimistic). Today: ${crore(b[0].netWorth)}.`,
+      "",
+      `| Year | Conservative | Base | Optimistic | Base in today's money | Base monthly income |`,
+      "|---:|---:|---:|---:|---:|---:|",
+      ...marks.map((y) => `| ${y === 0 ? "Today" : y} | ${crore(cases[0].path[y].netWorth)} | ${crore(b[y].netWorth)} | ${crore(cases[2].path[y].netWorth)} | ${crore(b[y].realNetWorth)} | ${inr(b[y].monthlyIncome)} |`),
+      "",
+      `### Base case in year ${years}`,
+      `Investments ${crore(end.investments)} · cash ${crore(end.cash)} · property & other assets ${crore(end.otherAssets)} · loans ${crore(end.debt)}. Monthly income ${inr(end.monthlyIncome)} vs spending ${inr(end.monthlyExpenses)}.`,
+    ];
+    const surplusNow = p.monthlyIncome - expenses - p.existingEmi;
+    const warnings: string[] = [];
+    if (surplusNow < 0) warnings.push(`Right now spending and EMIs (${inr(expenses + p.existingEmi)}) are above income (${inr(p.monthlyIncome)}), so the early years draw down savings. The projection improves only because income is assumed to grow faster than spending.`);
+    return {
+      text: lines.join("\n"),
+      handled: true,
+      warnings,
+      assumptions: [
+        `Salary grows ${growthWord}; the conservative case uses ${cases[0].salaryGrowthPct}% and the optimistic ${cases[2].salaryGrowthPct}%`,
+        "Spending grows with inflation, 6% a year; every rupee left over each month is invested",
+        "Investments return 9% / 11% / 12.5% a year (conservative / base / optimistic); cash 4%; property 5%",
+        "Loans are paid by their current EMIs until they end; no new loans, big purchases or windfalls",
+        `Starting point: income ${inr(p.monthlyIncome)} (${p.incomeBasis}), spending ${inr(expenses)} (${p.expensesBasis})`,
+      ],
+      evidence: [{ kind: "estimate" as const, label: `Wealth projection, ${years} years`, source: "wealth_projection", detail: "month-by-month model of your own numbers" }],
+      calculations: [
+        { label: `Net worth in ${years} years (base)`, value: crore(end.netWorth), method: "Monthly simulation: surplus invested, loans amortised, yearly salary and spending growth", source: "wealth_projection" },
+        { label: "In today's money", value: crore(end.realNetWorth), method: "Divided by 6% yearly inflation", source: "wealth_projection" },
+      ],
+      followUps: [`What if my salary grows 12% a year?`, "How can I increase my savings?", "Am I on track for retirement?"],
+    };
   }
 
   async runLoanOverview(userId: string, question: string) {
