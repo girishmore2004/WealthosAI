@@ -369,7 +369,7 @@ export class AiGatewayService {
             model: candidateModel,
             messages,
             temperature,
-            maxTokens: MAX_OUTPUT_TOKENS,
+            maxTokens: Math.min(6000, Math.max(256, options.maxOutputTokens ?? MAX_OUTPUT_TOKENS)),
             jsonMode: true,
             signal: options.signal,
             // A candidate with another model behind it gets one attempt: if it is slow or rate-limited the next
