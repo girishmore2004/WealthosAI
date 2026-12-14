@@ -10,8 +10,9 @@ export interface RuleBasedSuggestion {
 // pattern matching against a merchant string that has already been through
 // normalizeMerchantText() — no AI call, no network, always available. This is the
 // last-resort fallback used only when (a) personal merchant memory has nothing
-// reliable for this merchant AND (b) the AI Gateway is unavailable (AiUnavailableException)
-// — see category-suggestion.service.ts. It NEVER invents a category: a rule only ever
+// reliable for this merchant AND (b) the AI Gateway is unavailable (AiUnavailableException),
+// or the AI picked a different category with confidence below 0.85 (well-known merchants
+// such as Swiggy/Zomato/Uber) — see category-suggestion.service.ts. It NEVER invents a category: a rule only ever
 // returns a match if the user's own category list already contains a category whose
 // name contains one of the rule's hint substrings, so the same "structurally cannot
 // suggest a nonexistent category" guarantee the AI classify() path has is preserved
