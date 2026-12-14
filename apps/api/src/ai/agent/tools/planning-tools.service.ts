@@ -39,6 +39,7 @@ const est = (n: number): string => formatINR(roundEstimate(n));
 const today = (): string => new Date().toISOString().slice(0, 10);
 const pct = (n: number): string => `${Math.round(n * 10) / 10}%`;
 const yearsLabel = (y: number): string => (Number.isInteger(y) ? `${y} year${y === 1 ? "" : "s"}` : `${y} years`);
+const yearsAdj = (y: number): string => `${Number.isInteger(y) ? y : Math.round(y * 10) / 10}-year`;
 
 export const affordabilitySchema = z.object({ asset: z.enum(["car", "house", "bike", "other"]), price: z.number().positive().max(1e11).optional() }).strict();
 export const purchasePlannerSchema = z
@@ -327,8 +328,8 @@ export class PlanningToolsService implements OnModuleInit {
     const r = affordability(p, asset, price);
     const noun = asset === "house" ? "home" : asset === "bike" ? "two-wheeler" : asset === "car" ? "car" : "purchase";
     const assumptions = asset === "house"
-      ? [`Home loan at ${ASSUMPTIONS.homeLoanRatePct}% for ${ASSUMPTIONS.homeTenureMonths / 12} years`, `At least ${ASSUMPTIONS.downPaymentShare * 100}% down payment plus about ${ASSUMPTIONS.homeExtraCostShare * 100}% for stamp duty and registration, paid in cash`, `All EMIs together stay within ${ASSUMPTIONS.homeEmiShareMax * 100}% of take-home income`, `Price within ${ASSUMPTIONS.housePriceToIncomeComfortable}–${ASSUMPTIONS.housePriceToIncomeMax}× annual income`]
-      : [`Loan at ${ASSUMPTIONS.carLoanRatePct}% for ${ASSUMPTIONS.carTenureMonths / 12} years`, `At least ${ASSUMPTIONS.downPaymentShare * 100}% down payment`, `On-road charges about ${ASSUMPTIONS.carOnRoadExtraShare * 100}% over the ex-showroom price`, `${noun === "car" ? "Car" : "Vehicle"} EMI within ${ASSUMPTIONS.carEmiShareComfortable * 100}% (comfortable) to ${ASSUMPTIONS.carEmiShareStretch * 100}% (stretch) of income`, `Price within ${ASSUMPTIONS.carPriceToIncomeComfortable * 100}–${ASSUMPTIONS.carPriceToIncomeStretch * 100}% of annual income`];
+      ? [`Home loan at ${ASSUMPTIONS.homeLoanRatePct}% for ${ASSUMPTIONS.homeTenureMonths / 12} years`, `At least ${pct(ASSUMPTIONS.downPaymentShare * 100)} down payment plus about ${pct(ASSUMPTIONS.homeExtraCostShare * 100)} for stamp duty and registration, paid in cash`, `All EMIs together stay within ${pct(ASSUMPTIONS.homeEmiShareMax * 100)} of take-home income`, `Price within ${ASSUMPTIONS.housePriceToIncomeComfortable}–${ASSUMPTIONS.housePriceToIncomeMax}× annual income`]
+      : [`Loan at ${ASSUMPTIONS.carLoanRatePct}% for ${ASSUMPTIONS.carTenureMonths / 12} years`, `At least ${pct(ASSUMPTIONS.downPaymentShare * 100)} down payment`, `On-road charges about ${pct(ASSUMPTIONS.carOnRoadExtraShare * 100)} over the ex-showroom price`, `${noun === "car" ? "Car" : "Vehicle"} EMI within ${pct(ASSUMPTIONS.carEmiShareComfortable * 100)} (comfortable) to ${pct(ASSUMPTIONS.carEmiShareStretch * 100)} (stretch) of income`, `Price within ${ASSUMPTIONS.carPriceToIncomeComfortable * 100}–${pct(ASSUMPTIONS.carPriceToIncomeStretch * 100)} of annual income`];
     assumptions.push(`Your emergency fund is topped up to ${ASSUMPTIONS.emergencyMonths} months of essential spending before any down payment, and one month of spending stays in the bank`);
     if (!r.ok || r.tiers.length === 0) {
       return { text: [`## Can you afford a ${noun}?`, "", r.reason ?? "Not right now.", "", ...this.profileTable(p)].join("\n"), assumptions, evidence: [{ kind: "estimate" as const, label: `Affordability (${noun})`, source: "affordability" }], followUps: ["Show my spending analysis", "How can I increase my savings?"] };
@@ -355,7 +356,7 @@ export class PlanningToolsService implements OnModuleInit {
     if (r.verdictForPrice) {
       const v = r.verdictForPrice;
       const verdict = v.verdict === "comfortable" ? "fits comfortably" : v.verdict === "stretch" ? "is possible, but a stretch" : "is above what your numbers support right now";
-      lines.push("", `### A ${est(v.price)} ${noun}`, `That ${verdict}. With ${ASSUMPTIONS.downPaymentShare * 100}% down, the EMI would be about ${est(v.emiAtPrice)} a month.${v.monthsToSaveDown ? ` You would need about ${v.monthsToSaveDown} more month${v.monthsToSaveDown === 1 ? "" : "s"} of saving for the down payment.` : v.monthsToSaveDown === null ? " You don't have a monthly surplus to save the down payment from yet." : " You already have the down payment."}`);
+      lines.push("", `### A ${est(v.price)} ${noun}`, `That ${verdict}. With ${pct(ASSUMPTIONS.downPaymentShare * 100)} down, the EMI would be about ${est(v.emiAtPrice)} a month.${v.monthsToSaveDown ? ` You would need about ${v.monthsToSaveDown} more month${v.monthsToSaveDown === 1 ? "" : "s"} of saving for the down payment.` : v.monthsToSaveDown === null ? " You don't have a monthly surplus to save the down payment from yet." : " You already have the down payment."}`);
     }
     const h = r.headroom;
     const emiShare = p.monthlyIncome ? (p.existingEmi / p.monthlyIncome) * 100 : 0;
@@ -364,7 +365,7 @@ export class PlanningToolsService implements OnModuleInit {
       "### Checks",
       `• ${(h.surplus ?? 0) > 0 ? "OK" : "Needs attention"}: monthly surplus after spending and EMIs is ${h.surplus === null ? "unknown" : inr(h.surplus)}`,
       `• ${h.emergencyGap === 0 ? "OK" : "Needs attention"}: emergency fund ${h.emergencyGap === 0 ? "is fully funded" : `is short by ${inr(h.emergencyGap)} (target ${h.emergencyTarget === null ? "unknown" : inr(h.emergencyTarget)})`}`,
-      `• ${emiShare < ASSUMPTIONS.homeEmiShareMax * 100 ? "OK" : "Needs attention"}: existing EMIs use ${pct(emiShare)} of income (limit ${ASSUMPTIONS.homeEmiShareMax * 100}%)`,
+      `• ${emiShare < ASSUMPTIONS.homeEmiShareMax * 100 ? "OK" : "Needs attention"}: existing EMIs use ${pct(emiShare)} of income (limit ${pct(ASSUMPTIONS.homeEmiShareMax * 100)})`,
     );
     lines.push("", "### Your numbers used", ...this.profileTable(p));
     const recommendations: string[] = [];
@@ -406,14 +407,14 @@ export class PlanningToolsService implements OnModuleInit {
         `| Buy outright | ${est(pl.fullTarget)} | ${est(pl.fullSip)} | ${est(pl.fullStepUpSip)} to start |`,
         `| Down payment + loan | ${est(pl.downTarget)} | ${est(pl.downSip)} | ${est(pl.downStepUpSip)} to start |`,
         "",
-        `With the loan route you would borrow about ${est(pl.loanAtPurchase)} at purchase, an EMI of roughly ${est(pl.emiAtPurchase)} a month at today's rates.`,
+        `With the loan route you would borrow about ${est(pl.loanAtPurchase)} at purchase, an EMI of roughly ${est(pl.emiAtPurchase)} a month at today's interest rates. These are future-price figures${pl.years >= 5 ? "; your income will usually have grown by then too, so judge the EMI against your income at that time" : ""}.`,
         "",
         pl.naiveMonthly < pl.fullSip
           ? `A flat "today's price ÷ months" plan (${est(pl.naiveMonthly)} a month) ignores price rises, so it would leave you short of buying outright.`
           : `A flat "today's price ÷ months" figure (${est(pl.naiveMonthly)} a month) ignores both price rises and investment growth; the SIP figures above account for both.`,
         "",
         "### How to run it",
-        `1. Start the SIP in a ${pl.years >= 7 ? "diversified equity (index / flexi-cap) fund" : pl.years >= 3 ? "balanced or hybrid fund" : "debt or liquid fund"} — the expected ${pct(pl.returnPct)} a year matches a ${yearsLabel(pl.years)} horizon.`,
+        `1. Start the SIP in a ${pl.years >= 7 ? "diversified equity (index / flexi-cap) fund" : pl.years >= 3 ? "balanced or hybrid fund" : "debt or liquid fund"} — the expected ${pct(pl.returnPct)} a year matches a ${yearsAdj(pl.years)} horizon.`,
         `2. Raise it every year with your increments (the step-up column shows how much lighter that makes the start).`,
         `3. ${pl.years >= 5 ? "In the last 2–3 years, move the money gradually into safer debt funds so a market fall right before purchase can't derail it." : "Keep the money in low-risk funds; the horizon is too short for equity."}`,
         "4. Review once a year and adjust if prices or your income change.",
@@ -432,7 +433,7 @@ export class PlanningToolsService implements OnModuleInit {
       );
     }
     const pl = plans[0];
-    const assumptions = [`Price rise ${pct(pl.inflationPct)} a year`, ...plans.map((x) => `Expected return ${pct(x.returnPct)} a year for ${yearsLabel(x.years)}`), "SIP paid at the start of each month", asset === "house" ? `${ASSUMPTIONS.downPaymentShare * 100}% down payment plus ${ASSUMPTIONS.homeExtraCostShare * 100}% stamp duty/registration; loan at ${ASSUMPTIONS.homeLoanRatePct}% for ${ASSUMPTIONS.homeTenureMonths / 12} years` : `${ASSUMPTIONS.downPaymentShare * 100}% down payment plus ${ASSUMPTIONS.carOnRoadExtraShare * 100}% on-road charges; loan at ${ASSUMPTIONS.carLoanRatePct}% for ${ASSUMPTIONS.carTenureMonths / 12} years`, "Investment growth can be higher or lower than assumed; markets go up and down"];
+    const assumptions = [`Price rise ${pct(pl.inflationPct)} a year`, ...plans.map((x) => `Expected return ${pct(x.returnPct)} a year for ${yearsLabel(x.years)}`), "SIP paid at the start of each month", asset === "house" ? `${pct(ASSUMPTIONS.downPaymentShare * 100)} down payment plus ${pct(ASSUMPTIONS.homeExtraCostShare * 100)} stamp duty/registration; loan at ${ASSUMPTIONS.homeLoanRatePct}% for ${ASSUMPTIONS.homeTenureMonths / 12} years` : `${pct(ASSUMPTIONS.downPaymentShare * 100)} down payment plus ${pct(ASSUMPTIONS.carOnRoadExtraShare * 100)} on-road charges; loan at ${ASSUMPTIONS.carLoanRatePct}% for ${ASSUMPTIONS.carTenureMonths / 12} years`, "Investment growth can be higher or lower than assumed; markets go up and down"];
     const proposedActions = years
       ? [
           {
@@ -501,7 +502,7 @@ export class PlanningToolsService implements OnModuleInit {
     if (items.length) {
       lines.push("", "| # | Type | Item | Due |", "|---:|---|---|---|", ...items.slice(0, 25).map((a, i) => `| ${i + 1} | ${KIND_LABEL[a.actionKind!] ?? "Item"} | ${a.title.replace(/\|/g, "/")} | ${a.dueDate ? a.dueDate.toISOString().slice(0, 10) : "–"} |`));
     }
-    if (duplicates.length) lines.push("", `${duplicates.length} more look like they may already be in Expenses (for example a premium you entered by hand). I left those out so nothing is counted twice — review them in the Action Center.`);
+    if (duplicates.length) lines.push("", `${duplicates.length} more item${duplicates.length === 1 ? " looks" : "s look"} like ${duplicates.length === 1 ? "it may" : "they may"} already be in Expenses (for example a premium you entered by hand). I left ${duplicates.length === 1 ? "it" : "them"} out so nothing is counted twice — review ${duplicates.length === 1 ? "it" : "them"} in the Action Center.`);
     return {
       text: lines.join("\n"),
       evidence: [{ kind: "platform_data" as const, label: "Action Center", source: "alerts", asOf: new Date().toISOString() }],
