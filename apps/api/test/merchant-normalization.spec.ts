@@ -34,3 +34,18 @@ describe("groupByNormalizedMerchant", () => {
     expect(groups.get("amazon.in")).toHaveLength(2);
   });
 });
+
+describe("normalizeMerchantText: bank narrations (demo statement test)", () => {
+  it.each([
+    ["UPI-SWIGGY-swiggy@icici-ICIC0000103-434512345678", "Swiggy"],
+    ["UPI-UBER INDIA-uber.india@axis-UTIB0000100-43459", "Uber India"],
+    ["UPI/DR/434512345678/SWIGGY/YESB/swiggy@yesb/Payment", "Swiggy"],
+    ["POS 4521XXXXXXXX8812 DMART AVENUE SUPERMARKET", "Dmart Avenue Supermarket"],
+    ["BIL/ONL/BESCOM ELECTRICITY BILL/1234567", "Bescom Electricity Bill"],
+    ["RENT TRANSFER TO LANDLORD-NEFT", "Rent Transfer To Landlord"],
+  ])("%s -> %s", (raw, expected) => expect(normalizeMerchantText(raw)).toBe(expected));
+
+  it("keeps the SIP wording so the line is still recognised as an investment", () => {
+    expect(normalizeMerchantText("ACH D- HDFC MF SIP-AXISBLUECHIP-SIP000123")).toMatch(/\bSip\b/);
+  });
+});
